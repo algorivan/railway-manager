@@ -396,8 +396,7 @@ export function RoutePanel() {
                 actions={
                   <button
                     type="button"
-                    className="game-btn primary"
-                    style={{ padding: '4px 10px', fontSize: 10 }}
+                    className="game-btn primary u-p-4-10 u-fs-10"
                     onClick={() => {
                       sfx.click();
                       setNewRouteRedStep((s) => (s >= 5 ? 1 : ((s + 1) as 1 | 2 | 3 | 4 | 5)));
@@ -426,12 +425,11 @@ export function RoutePanel() {
                             : '6. Nilai A tercapai! Tinjau grafik lalu klik Simpan GAPEKA (+Rp 12 M).'
                 }
                 actions={
-                  <div style={{ display: 'inline-flex', gap: 5 }}>
+                  <div className="u-iflex u-gap-5">
                     {schedRedStep > 1 && (
                       <button
                         type="button"
-                        className="game-btn"
-                        style={{ padding: '4px 9px', fontSize: 10 }}
+                        className="game-btn u-p-4-9 u-fs-10"
                         onClick={() => {
                           sfx.click();
                           setSchedRedStep((prev) => Math.max(1, prev - 1) as 1 | 2 | 3 | 4 | 5 | 6);
@@ -443,8 +441,7 @@ export function RoutePanel() {
                     {schedRedStep < 6 && (
                       <button
                         type="button"
-                        className="game-btn primary"
-                        style={{ padding: '4px 10px', fontSize: 10 }}
+                        className="game-btn primary u-p-4-10 u-fs-10"
                         onClick={() => {
                           sfx.click();
                           setSchedRedStep((prev) => Math.min(6, prev + 1) as 1 | 2 | 3 | 4 | 5 | 6);
@@ -637,11 +634,10 @@ export function RoutePanel() {
                         }}
                       >
                         <span className="route-list-card-title">
-                          <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                          <strong className="u-iflex u-items-center u-gap-5">
                             {isFreightRoute(route) && (
                               <span
-                                className="badge-tag mono"
-                                style={{ background: '#b45309', color: '#fff', fontSize: 8, padding: '1px 4px' }}
+                                className="badge-tag mono u-bg-amber-ink u-c-white u-fs-8 u-p-1-4"
                               >
                                 KA BARANG
                               </span>
@@ -652,7 +648,7 @@ export function RoutePanel() {
                         </span>
                         {isFreightRoute(route) ? (
                           <span className="route-fare-tokens" aria-label="Info kargo relasi">
-                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                            <span className="u-iflex u-items-center u-gap-4">
                               <FreightCommodityIcon
                                 commodityId={route.commodityId ?? 'container'}
                                 size={12}
@@ -791,11 +787,10 @@ export function RoutePanel() {
                       <div className="game-card route-detail-header">
                         <div className="route-detail-title-row">
                           <h2>{activeSchedRoute.name}</h2>
-                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          <div className="u-iflex u-items-center u-gap-6 u-wrap">
                             <button
                               type="button"
-                              className={`game-btn${editingPathRouteId === activeSchedRoute.id ? ' primary' : ''}`}
-                              style={{ padding: '4px 9px', fontSize: 10.5 }}
+                              className={`game-btn${editingPathRouteId === activeSchedRoute.id ? ' primary' : ''} u-p-4-9 u-fs-10-5`}
                               aria-expanded={editingPathRouteId === activeSchedRoute.id}
                               onClick={() => {
                                 if (editingPathRouteId === activeSchedRoute.id) {
@@ -858,14 +853,13 @@ export function RoutePanel() {
                               role="region"
                               aria-label="Edit stasiun yang dilalui relasi"
                             >
-                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                                <strong style={{ fontSize: 11, color: 'var(--cobalt)' }}>
+                              <div className="u-row u-between u-gap-6">
+                                <strong className="u-fs-11 u-c-cobalt">
                                   Edit Stasiun yang Dilalui
                                 </strong>
                                 <button
                                   type="button"
-                                  className="game-btn"
-                                  style={{ padding: '2px 7px', fontSize: 10 }}
+                                  className="game-btn u-p-2-7 u-fs-10"
                                   onClick={() => {
                                     sfx.click();
                                     setEditingPathRouteId(null);
@@ -877,7 +871,7 @@ export function RoutePanel() {
 
                               <div className="route-builder-stations">
                                 <div>
-                                  <label style={{ fontSize: 10, fontWeight: 700, color: 'var(--muted)', display: 'block', marginBottom: 3 }}>
+                                  <label className="u-block u-fs-10 u-fw-700 u-c-muted u-mb-3">
                                     STASIUN ASAL
                                   </label>
                                   <StationSearchSelect
@@ -892,7 +886,7 @@ export function RoutePanel() {
                                   />
                                 </div>
                                 <div>
-                                  <label style={{ fontSize: 10, fontWeight: 700, color: 'var(--muted)', display: 'block', marginBottom: 3 }}>
+                                  <label className="u-block u-fs-10 u-fw-700 u-c-muted u-mb-3">
                                     STASIUN TUJUAN
                                   </label>
                                   <StationSearchSelect
@@ -908,8 +902,8 @@ export function RoutePanel() {
                                 </div>
                               </div>
 
-                              <div style={{ display: 'grid', gap: 5 }}>
-                                <label style={{ fontSize: 10, fontWeight: 700, color: 'var(--muted)' }}>
+                              <div className="u-grid u-gap-5">
+                                <label className="u-fs-10 u-fw-700 u-c-muted">
                                   {isEditLoop
                                     ? 'STASIUN VIA LINGKAR (WAJIB MIN. 1)'
                                     : 'STASIUN VIA (OPSIONAL)'}
@@ -973,8 +967,8 @@ export function RoutePanel() {
                                     })}
                                   </div>
                                 )}
-                                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                                  <div style={{ flex: 1, minWidth: 0 }}>
+                                <div className="u-row u-gap-6">
+                                  <div className="u-flex-1 u-min-w-0">
                                     <StationSearchSelect
                                       stations={addableViaStations}
                                       inlineOptions
@@ -986,8 +980,7 @@ export function RoutePanel() {
                                   </div>
                                   <button
                                     type="button"
-                                    className="game-btn"
-                                    style={{ padding: '6px 10px', fontSize: 10.5, flexShrink: 0 }}
+                                    className="game-btn u-p-6-10 u-fs-10-5 u-shrink-0"
                                     disabled={!editPathAddViaId}
                                     onClick={() => {
                                       if (!editPathAddViaId) return;
@@ -1010,7 +1003,7 @@ export function RoutePanel() {
                                       {previewVisibleStations.length} stasiun · {editPathPreview.distanceKm} km
                                     </span>
                                     {editNeedsLaa && (
-                                      <span style={{ color: 'var(--vermilion)', fontWeight: 800 }}>
+                                      <span className="u-c-vermilion u-fw-800">
                                         Belum seluruhnya ber-LAA 1500V DC
                                       </span>
                                     )}
@@ -1027,18 +1020,17 @@ export function RoutePanel() {
                                   </div>
                                 </div>
                               ) : (
-                                <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--vermilion)' }}>
+                                <div className="u-fs-10 u-fw-700 u-c-vermilion">
                                   {isEditLoop
                                     ? 'Tambahkan minimal 1 stasiun via untuk relasi lingkar.'
                                     : 'Jalur rel terbuka belum menghubungkan urutan stasiun tersebut.'}
                                 </div>
                               )}
 
-                              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
+                              <div className="u-flex u-justify-end u-gap-6">
                                 <button
                                   type="button"
-                                  className="game-btn"
-                                  style={{ padding: '5px 10px', fontSize: 10.5 }}
+                                  className="game-btn u-p-5-10 u-fs-10-5"
                                   onClick={() => {
                                     sfx.click();
                                     setEditingPathRouteId(null);
@@ -1048,8 +1040,8 @@ export function RoutePanel() {
                                 </button>
                                 <button
                                   type="button"
-                                  className="game-btn primary"
-                                  style={{ padding: '5px 12px', fontSize: 10.5 }}
+                                  className="game-btn primary u-fs-10-5"
+                                  style={{ padding: '5px 12px' }}
                                   disabled={!canSavePath}
                                   onClick={() => {
                                     const ok = updateRoutePath(activeSchedRoute.id, {
@@ -1214,10 +1206,10 @@ export function RoutePanel() {
                         return (
                           <div className="game-card route-fare-editor">
                             {/* Route Path + Rename / Delete Actions */}
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                            <div className="u-row u-between u-gap-6 u-wrap">
                               {editingRouteId === r.id ? (
                                 <form
-                                  style={{ display: 'flex', gap: 4, alignItems: 'center', flex: 1 }}
+                                  className="u-row u-gap-4 u-flex-1"
                                   onSubmit={(e) => {
                                     e.preventDefault();
                                     renameRoute(r.id, editRouteName);
@@ -1225,33 +1217,31 @@ export function RoutePanel() {
                                   }}
                                 >
                                   <input
-                                    className="game-input"
-                                    style={{ padding: '4px 7px', fontSize: 11.5 }}
+                                    className="game-input u-p-4-7 u-fs-11-5"
                                     value={editRouteName}
                                     maxLength={48}
                                     autoFocus
                                     onChange={(e) => setEditRouteName(e.target.value)}
                                   />
-                                  <button type="submit" className="game-btn primary" style={{ padding: '4px 7px' }}>
+                                  <button type="submit" className="game-btn primary u-p-4-7">
                                     <Check size={12} />
                                   </button>
-                                  <button type="button" className="game-btn" style={{ padding: '4px 6px' }} onClick={() => setEditingRouteId(null)}>
+                                  <button type="button" className="game-btn u-p-4-6" onClick={() => setEditingRouteId(null)}>
                                     <X size={12} />
                                   </button>
                                 </form>
                               ) : (
                                 <>
-                                  <div className="mono" style={{ fontSize: 10, color: 'var(--muted)', flex: 1, minWidth: 160 }}>
+                                  <div className="mono u-fs-10 u-c-muted u-flex-1" style={{ minWidth: 160 }}>
                                     {r.stationIds
                                       .filter((sid) => !game.stations[sid]?.isJunctionNode)
                                       .map((sid) => game.stations[sid]?.code ?? sid)
                                       .join(' → ')}
                                   </div>
-                                  <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
+                                  <div className="u-flex u-gap-4 u-shrink-0">
                                     <button
                                       type="button"
-                                      className="game-btn"
-                                      style={{ padding: '3px 7px', fontSize: 10 }}
+                                      className="game-btn u-p-3-7 u-fs-10"
                                       onClick={() => {
                                         sfx.click();
                                         setEditingRouteId(r.id);
@@ -1264,8 +1254,7 @@ export function RoutePanel() {
                                       <>
                                         <button
                                           type="button"
-                                          className="game-btn danger"
-                                          style={{ padding: '3px 7px', fontSize: 10 }}
+                                          className="game-btn danger u-p-3-7 u-fs-10"
                                           onClick={() => {
                                             deleteRoute(r.id);
                                             setConfirmDeleteRouteId(null);
@@ -1280,8 +1269,7 @@ export function RoutePanel() {
                                         </button>
                                         <button
                                           type="button"
-                                          className="game-btn"
-                                          style={{ padding: '3px 6px', fontSize: 10 }}
+                                          className="game-btn u-p-3-6 u-fs-10"
                                           onClick={() => setConfirmDeleteRouteId(null)}
                                         >
                                           Batal
@@ -1290,8 +1278,7 @@ export function RoutePanel() {
                                     ) : (
                                       <button
                                         type="button"
-                                        className="game-btn"
-                                        style={{ padding: '3px 7px', fontSize: 10, color: 'var(--vermilion)' }}
+                                        className="game-btn u-p-3-7 u-fs-10 u-c-vermilion"
                                         onClick={() => {
                                           sfx.click();
                                           setConfirmDeleteRouteId(r.id);
@@ -1311,26 +1298,20 @@ export function RoutePanel() {
                             ) : (
                               <>
                             <div
-                              style={{
-                                padding: '8px 11px',
-                                borderRadius: 14,
-                                background: 'var(--surface-alt)',
-                                display: 'flex',
-                                justifyContent: 'space-between',
-                                alignItems: 'center',
-                                gap: 8,
-                                flexWrap: 'wrap',
-                                fontSize: 10.5,
-                              }}
+                              className="u-row u-bg-surface-alt u-between u-gap-8 u-wrap u-fs-10-5"
+                              style={{ padding: '8px 11px', borderRadius: 14 }}
                             >
-                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                              <span className="u-iflex u-items-center u-gap-4">
                                 <Users size={11} color="var(--cobalt)" />
                                 Demand <strong className="mono">{sd.dailyDemandPax.toLocaleString('id-ID')}</strong>
                               </span>
                               <span>
-                                Suplai <strong className="mono" style={{ color: 'var(--cobalt)' }}>{sd.existingDailySupplyPax.toLocaleString('id-ID')}</strong>
+                                Suplai <strong className="mono u-c-cobalt">{sd.existingDailySupplyPax.toLocaleString('id-ID')}</strong>
                               </span>
-                              <span className="badge-tag mono" style={{ background: stColor, color: '#ffffff', fontSize: 9, padding: '2px 8px' }}>
+                              <span
+                                className="badge-tag mono u-c-white u-fs-9"
+                                style={{ background: stColor, padding: '2px 8px' }}
+                              >
                                 {sd.demandStatusLabel}
                               </span>
                             </div>
@@ -1341,13 +1322,12 @@ export function RoutePanel() {
                               style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: game.tutorialStep === 4 || game.tutorialStep === 10 ? 6 : 0 }}
                             >
                               {(game.tutorialStep === 4 || game.tutorialStep === 10) && (
-                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                                <div className="u-row u-between u-gap-6">
                                   <span className="tutorial-red-tag">Atur Tarif & Okupansi Kelas</span>
                                   {game.tutorialStep === 4 && (
                                     <button
                                       type="button"
-                                      className="game-btn primary"
-                                      style={{ padding: '2px 7px', fontSize: 9.5 }}
+                                      className="game-btn primary u-p-2-7 u-fs-9-5"
                                       onClick={() => {
                                         sfx.click();
                                         setSchedRedStep(6);
@@ -1359,8 +1339,8 @@ export function RoutePanel() {
                                   )}
                                 </div>
                               )}
-                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                                <span style={{ fontSize: 10, fontWeight: 800, color: 'var(--muted)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                              <div className="u-row u-between u-gap-8">
+                                <span className="u-iflex u-fs-10 u-fw-800 u-c-muted u-items-center u-gap-4">
                                   {isCommuterRoute(r) ? <Zap size={11} color="#0284c7" /> : <Tag size={11} />}
                                   {isCommuterRoute(r)
                                     ? `TARIF KOMUTER KRL (${originCode} ↔ ${destCode})`
@@ -1368,8 +1348,7 @@ export function RoutePanel() {
                                 </span>
                                 <button
                                   type="button"
-                                  className={`game-btn${marketNeedsSync ? ' primary' : ''}`}
-                                  style={{ padding: '3px 8px', fontSize: 10 }}
+                                  className={`game-btn${marketNeedsSync ? ' primary' : ''} u-p-3-8 u-fs-10`}
                                   title="Sesuaikan tarif dengan acuan pasar"
                                   onClick={() => {
                                     sfx.click();
@@ -1391,18 +1370,11 @@ export function RoutePanel() {
                                 const psoActive = psoPerPax > 0;
                                 return (
                                   <div
-                                    style={{
-                                      padding: '10px 12px',
-                                      background: 'var(--surface)',
-                                      border: '1px solid rgba(2, 132, 199, 0.35)',
-                                      borderRadius: 10,
-                                      display: 'flex',
-                                      flexDirection: 'column',
-                                      gap: 8,
-                                    }}
+                                    className="u-col u-p-10-12 u-bg-surface u-r-10 u-gap-8"
+                                    style={{ border: '1px solid rgba(2, 132, 199, 0.35)' }}
                                   >
-                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                                      <strong style={{ fontSize: 11.5, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                                    <div className="u-row u-between u-gap-8">
+                                      <strong className="u-iflex u-fs-11-5 u-items-center u-gap-5">
                                         <Zap size={12} color="#0284c7" /> Tarif Tunggal KRL Commuter
                                       </strong>
                                       <PriceTag amount={krlFare} tone="price" size="xs" />
@@ -1420,19 +1392,14 @@ export function RoutePanel() {
                                         updateRouteFares(r.id, { economy: val, executive: val, luxury: val });
                                       }}
                                     />
-                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 10 }}>
-                                      <span className="mono" style={{ color: 'var(--muted)' }}>
+                                    <div className="u-row u-between u-gap-8 u-wrap u-fs-10">
+                                      <span className="mono u-c-muted">
                                         Acuan pasar: <PriceTag amount={krlBenchmark} exact size="xs" />
                                       </span>
                                       <span
-                                        className="badge-tag mono"
+                                        className="badge-tag mono u-fs-9-5"
                                         title={`Syarat ≤ ${formatRupiahExact(KRL_PSO_MAX_FARE)} · OTP ≥ ${KRL_PSO_MIN_OTP}%`}
-                                        style={{
-                                          background: psoActive ? 'var(--emerald-soft)' : 'var(--surface-alt)',
-                                          color: psoActive ? 'var(--emerald)' : 'var(--muted)',
-                                          fontSize: 9.5,
-                                          padding: '2.5px 9px',
-                                        }}
+                                        style={{ background: psoActive ? 'var(--emerald-soft)' : 'var(--surface-alt)', color: psoActive ? 'var(--emerald)' : 'var(--muted)', padding: '2.5px 9px' }}
                                       >
                                         {psoActive
                                           ? <>PSO Aktif <PriceTag amount={psoPerPax} exact signed size="xs" /></>
@@ -1452,17 +1419,13 @@ export function RoutePanel() {
                                 ).map(([key, label, analysis, poolPax, minF, maxF]) => {
                                   return (
                                     <div
+                                      className="u-p-10-12 u-r-16 u-bg-surface-alt"
                                       key={key}
-                                      style={{
-                                        padding: '10px 12px',
-                                        borderRadius: 16,
-                                        background: 'var(--surface-alt)',
-                                        border: '1px solid transparent',
-                                      }}
+                                      style={{ border: '1px solid transparent' }}
                                     >
-                                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5 }}>
+                                      <div className="u-flex u-between u-fs-11-5">
                                         <strong>{label}</strong>
-                                        <span className="mono" style={{ color: 'var(--cobalt)', fontWeight: 600 }}>
+                                        <span className="mono u-c-cobalt u-fw-600">
                                           <PriceTag amount={r.fares[key]} exact total size="xs" />
                                         </span>
                                       </div>
@@ -1481,11 +1444,11 @@ export function RoutePanel() {
                                           });
                                         }}
                                       />
-                                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10 }}>
-                                        <span style={{ color: moodColor(analysis.mood), fontWeight: 600 }}>
+                                      <div className="u-flex u-between u-fs-10">
+                                        <span className="u-fw-600" style={{ color: moodColor(analysis.mood) }}>
                                           {analysis.moodLabel}
                                         </span>
-                                        <span className="mono" style={{ color: 'var(--muted)' }}>
+                                        <span className="mono u-c-muted">
                                           ~{Math.round(poolPax * analysis.loadFactor)} pax · {Math.round(analysis.loadFactor * 100)}%
                                         </span>
                                       </div>
@@ -1500,22 +1463,21 @@ export function RoutePanel() {
                             <div style={{ borderTop: '1px solid var(--rule-soft)', paddingTop: 6 }}>
                               <button
                                 type="button"
-                                className={`game-btn ${isLocalExpanded ? 'primary' : ''}`}
-                                style={{ width: '100%', justifyContent: 'space-between', fontSize: 10.5 }}
+                                className={`game-btn ${isLocalExpanded ? 'primary' : ''} u-w-full u-between u-fs-10-5`}
                                 onClick={() => {
                                   sfx.click();
                                   setExpandedLocalRouteId(isLocalExpanded ? null : r.id);
                                 }}
                               >
                                 <span>Tarif Lokal ({r.segmentIds.length} Segmen)</span>
-                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                <span className="u-iflex u-items-center u-gap-4">
                                   {isLocalExpanded ? 'Tutup' : 'Atur'}
                                   {isLocalExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
                                 </span>
                               </button>
 
                               {isLocalExpanded && (
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6 }}>
+                                <div className="u-col u-gap-6 u-mt-6">
                                   {r.segmentIds.map((segId) => {
                                     const seg = game.segments[segId];
                                     if (!seg) return null;
@@ -1551,15 +1513,11 @@ export function RoutePanel() {
                                     );
                                     return (
                                       <div
+                                        className="u-p-9-11 u-bg-surface-alt"
                                         key={segId}
-                                        style={{
-                                          padding: '9px 11px',
-                                          borderRadius: 14,
-                                          background: 'var(--surface-alt)',
-                                          border: '1px solid transparent',
-                                        }}
+                                        style={{ borderRadius: 14, border: '1px solid transparent' }}
                                       >
-                                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5, fontWeight: 600 }}>
+                                        <div className="u-flex u-between u-fs-10-5 u-fw-600">
                                           <span>
                                             {seg.fromId} ↔ {seg.toId}
                                           </span>
@@ -1568,8 +1526,8 @@ export function RoutePanel() {
                                           </span>
                                         </div>
 
-                                        <div style={{ marginTop: 4 }}>
-                                          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 9.5 }}>
+                                        <div className="u-mt-4">
+                                          <div className="u-flex u-between u-fs-9-5">
                                             <span>Ekonomi</span>
                                             <PriceTag amount={lf.economy} exact total size="xs" />
                                           </div>
@@ -1591,7 +1549,7 @@ export function RoutePanel() {
                                         </div>
 
                                         <div>
-                                          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 9.5 }}>
+                                          <div className="u-flex u-between u-fs-9-5">
                                             <span>Eksekutif (LF {Math.round(segExec.loadFactor * 100)}%)</span>
                                             <PriceTag amount={lf.executive} exact total size="xs" />
                                           </div>
@@ -1622,8 +1580,7 @@ export function RoutePanel() {
 
                             <button
                               type="button"
-                              className="game-btn primary"
-                              style={{ padding: '6px 10px', fontSize: 10.5 }}
+                              className="game-btn primary u-p-6-10 u-fs-10-5"
                               onClick={() => {
                                 sfx.milestone();
                                 setActivePanel('fleet');
@@ -1750,21 +1707,26 @@ export function RoutePanel() {
                                       ) : (
                                         <Circle size={14} color="var(--muted)" style={{ flexShrink: 0, marginTop: 1 }} />
                                       )}
-                                      <div style={{ fontSize: 11, fontWeight: 800, color: item.met ? 'var(--emerald)' : 'var(--ink)' }}>
+                                      <div
+                                        className="u-fs-11 u-fw-800"
+                                        style={{ color: item.met ? 'var(--emerald)' : 'var(--ink)' }}
+                                      >
                                         {item.label}
                                       </div>
                                     </div>
                                   ))}
                                 </div>
 
-                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                                  <span className="mono" style={{ fontSize: 10.5, fontWeight: 800, color: tutChecks.allMet ? 'var(--emerald)' : 'var(--cobalt)' }}>
+                                <div className="u-row u-between u-gap-8">
+                                  <span
+                                    className="mono u-fs-10-5 u-fw-800"
+                                    style={{ color: tutChecks.allMet ? 'var(--emerald)' : 'var(--cobalt)' }}
+                                  >
                                     {tutChecks.completedCount}/3
                                   </span>
                                   <button
                                     type="button"
-                                    className="game-btn"
-                                    style={{ padding: '5px 9px', fontSize: 10.5 }}
+                                    className="game-btn u-p-5-9 u-fs-10-5"
                                     onClick={() => applyPreset('balanced')}
                                   >
                                     <Wand2 size={12} /> Auto-Tune
@@ -1774,16 +1736,16 @@ export function RoutePanel() {
                             )}
 
                             <div className="game-card highlight">
-                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 800 }}>
+                              <div className="u-row u-between u-gap-6 u-wrap">
+                                <div className="u-row u-gap-6 u-fs-12 u-fw-800">
                                   <CalendarClock size={15} color="var(--cobalt)" />
                                   <span>GAPEKA 24H</span>
                                 </div>
                                 {analysis.assignedTrainsets >= 2 && (
                                   <button
                                     type="button"
-                                    className="game-btn"
-                                    style={{ padding: '3px 7px', fontSize: 9.5, color: 'var(--cobalt)', borderColor: 'var(--cobalt)' }}
+                                    className="game-btn u-p-3-7 u-fs-9-5 u-c-cobalt"
+                                    style={{ borderColor: 'var(--cobalt)' }}
                                     onClick={() => {
                                       resyncFleetToGapekaSchedule(activeSchedRoute.id);
                                       setDraftSched(null);
@@ -1843,11 +1805,14 @@ export function RoutePanel() {
                                 {isStep4 && schedRedStep === 1 && (
                                   <span className="tutorial-red-tag">1. Stasiun Pemberhentian</span>
                                 )}
-                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                                  <span style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--ink)' }}>
+                                <div className="u-row u-between u-gap-6 u-wrap">
+                                  <span className="u-fs-10-5 u-fw-800 u-c-ink">
                                     STASIUN PEMBERHENTIAN ({currentStops.filter((sid) => !game.stations[sid]?.isJunctionNode).length}/{activeSchedRoute.stationIds.filter((sid) => !game.stations[sid]?.isJunctionNode).length})
                                   </span>
-                                  <span className="mono" style={{ fontSize: 10, color: savedMinutes > 0 ? 'var(--emerald)' : 'var(--muted)', fontWeight: 800 }}>
+                                  <span
+                                    className="mono u-fs-10 u-fw-800"
+                                    style={{ color: savedMinutes > 0 ? 'var(--emerald)' : 'var(--muted)' }}
+                                  >
                                     {savedMinutes > 0
                                       ? `Hemat ${savedMinutes} mnt (${oneWayMin} mnt/arah)`
                                       : `Semua Stop (${oneWayMin} mnt/arah)`}
@@ -1872,13 +1837,13 @@ export function RoutePanel() {
                                         (currentViaVal || undefined) !== activeSchedRoute.viaStationId)
                                   );
                                   return (
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                                      <span style={{ fontSize: 10, fontWeight: 700, color: 'var(--muted)' }}>
+                                    <div className="u-row u-gap-6 u-wrap">
+                                      <span className="u-fs-10 u-fw-700 u-c-muted">
                                         {isLoopRoute ? 'VIA LINGKAR' : 'VIA JALUR'}
                                       </span>
                                       <select
-                                        className="game-input"
-                                        style={{ flex: 1, minWidth: 130, padding: '3px 6px', fontSize: 10.5 }}
+                                        className="game-input u-flex-1 u-p-3-6 u-fs-10-5"
+                                        style={{ minWidth: 130 }}
                                         value={currentViaVal}
                                         onChange={(e) => setDraftRouteViaId(e.target.value)}
                                         aria-label="Pilih Stasiun Via"
@@ -1898,8 +1863,7 @@ export function RoutePanel() {
                                       </select>
                                       <button
                                         type="button"
-                                        className="game-btn"
-                                        style={{ padding: '4px 8px', fontSize: 10 }}
+                                        className="game-btn u-p-4-8 u-fs-10"
                                         disabled={!viaPreview || !pathDiffers}
                                         title={
                                           viaPreview
@@ -1920,34 +1884,34 @@ export function RoutePanel() {
                                   );
                                 })()}
 
-                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4 }}>
+                                <div className="u-grid u-cols-3 u-gap-4">
                                   <button
                                     type="button"
-                                    className="game-btn"
-                                    style={{ padding: '4px 5px', fontSize: 9.5 }}
+                                    className="game-btn u-fs-9-5"
+                                    style={{ padding: '4px 5px' }}
                                     onClick={() => applyStopPreset('express')}
                                   >
                                     Ekspres (Hub)
                                   </button>
                                   <button
                                     type="button"
-                                    className="game-btn"
-                                    style={{ padding: '4px 5px', fontSize: 9.5 }}
+                                    className="game-btn u-fs-9-5"
+                                    style={{ padding: '4px 5px' }}
                                     onClick={() => applyStopPreset('intercity')}
                                   >
                                     Antarkota
                                   </button>
                                   <button
                                     type="button"
-                                    className="game-btn"
-                                    style={{ padding: '4px 5px', fontSize: 9.5 }}
+                                    className="game-btn u-fs-9-5"
+                                    style={{ padding: '4px 5px' }}
                                     onClick={() => applyStopPreset('all')}
                                   >
                                     Semua (Lokal)
                                   </button>
                                 </div>
 
-                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                                <div className="u-flex u-wrap u-gap-4">
                                   {activeSchedRoute.stationIds.map((sid, idx) => {
                                     const st = game.stations[sid];
                                     if (st?.isJunctionNode) return null;
@@ -1960,6 +1924,7 @@ export function RoutePanel() {
                                     const isStop = !isKrlOnlyLocked && (isEndpoint || stopSet.has(sid));
                                     return (
                                       <button
+                                        className="u-iflex u-items-center u-gap-3 u-p-4-9 u-fs-10 u-fw-800 u-r-full"
                                         key={`${sid}-${idx}`}
                                         type="button"
                                         disabled={isEndpoint || isKrlOnlyLocked}
@@ -1974,28 +1939,21 @@ export function RoutePanel() {
                                                 : `${st?.name ?? sid} — Klik agar KERETA BERHENTI`
                                         }
                                         style={{
-                                          display: 'inline-flex',
-                                          alignItems: 'center',
-                                          gap: 3,
-                                          padding: '4px 9px',
-                                          fontSize: 10,
-                                          fontWeight: 800,
-                                          borderRadius: 999,
                                           cursor: isEndpoint || isKrlOnlyLocked ? 'default' : 'pointer',
                                           border: isStop
-                                            ? '1.5px solid var(--cobalt)'
-                                            : '1px dashed var(--rule-soft)',
+                                              ? '1.5px solid var(--cobalt)'
+                                              : '1px dashed var(--rule-soft)',
                                           background: isEndpoint
-                                            ? 'var(--ink)'
-                                            : isStop
-                                              ? 'var(--cobalt)'
-                                              : 'var(--surface)',
+                                          ? 'var(--ink)'
+                                          : isStop
+                                            ? 'var(--cobalt)'
+                                            : 'var(--surface)',
                                           color: isStop ? '#ffffff' : 'var(--muted)',
                                           opacity: isEndpoint ? 0.92 : isKrlOnlyLocked ? 0.65 : 1,
                                         }}
                                       >
                                         <span className="mono">{st?.code ?? sid}</span>
-                                        <span style={{ fontSize: 9, fontWeight: 600 }}>
+                                        <span className="u-fs-9 u-fw-600">
                                           {isEndpoint ? 'Ujung' : isKrlOnlyLocked ? 'KRL' : isStop ? 'Stop' : 'LS'}
                                         </span>
                                       </button>
@@ -2008,27 +1966,29 @@ export function RoutePanel() {
                               <div className="gapeka-kpi-strip">
                                 <div className="gapeka-kpi-cell">
                                   <span className="gapeka-kpi-label">NILAI</span>
-                                  <strong className="mono" style={{ fontSize: 15, color: gradeColor }}>
+                                  <strong className="mono u-fs-15" style={{ color: gradeColor }}>
                                     {analysis.grade}
                                   </strong>
                                 </div>
                                 <div className="gapeka-kpi-cell">
                                   <span className="gapeka-kpi-label">PUNCAK</span>
-                                  <strong className="mono" style={{ fontSize: 12, color: analysis.peakCapturePct > 0 ? 'var(--emerald)' : 'var(--vermilion)' }}>
+                                  <strong
+                                    className="mono u-fs-12"
+                                    style={{ color: analysis.peakCapturePct > 0 ? 'var(--emerald)' : 'var(--vermilion)' }}
+                                  >
                                     {analysis.peakCapturePct}% (×{analysis.avgDemandMultiplier})
                                   </strong>
                                 </div>
                                 <div className="gapeka-kpi-cell">
                                   <span className="gapeka-kpi-label">LANGSIR</span>
                                   <strong
-                                    className="mono"
+                                    className="mono u-fs-12"
                                     style={{
-                                      fontSize: 12,
                                       color: analysis.hasTurnaroundViolation
-                                        ? 'var(--vermilion)'
-                                        : analysis.turnaroundMin < 25
-                                          ? 'var(--amber)'
-                                          : 'var(--emerald)',
+                                          ? 'var(--vermilion)'
+                                          : analysis.turnaroundMin < 25
+                                            ? 'var(--amber)'
+                                            : 'var(--emerald)',
                                     }}
                                   >
                                     {Math.max(0, analysis.turnaroundMin)} mnt
@@ -2049,14 +2009,13 @@ export function RoutePanel() {
                                     <div className="gapeka-kpi-cell">
                                       <span className="gapeka-kpi-label">ARMADA / BUTUH</span>
                                       <strong
-                                        className="mono"
+                                        className="mono u-fs-12"
                                         style={{
-                                          fontSize: 12,
                                           color: fulfilled
-                                            ? 'var(--emerald)'
-                                            : !fulfilled
-                                              ? 'var(--amber)'
-                                              : 'var(--ink)',
+                                              ? 'var(--emerald)'
+                                              : !fulfilled
+                                                ? 'var(--amber)'
+                                                : 'var(--ink)',
                                         }}
                                         title={
                                           idleCount > 0
@@ -2069,11 +2028,8 @@ export function RoutePanel() {
                                       </strong>
                                       {routeSlotCov.totalSlots > 0 && (
                                         <span
-                                          className="mono"
-                                          style={{
-                                            fontSize: 9,
-                                            color: fulfilled ? 'var(--emerald)' : 'var(--amber)',
-                                          }}
+                                          className="mono u-fs-9"
+                                          style={{ color: fulfilled ? 'var(--emerald)' : 'var(--amber)' }}
                                         >
                                           {fulfilled
                                             ? <><StatusMark ok size={9} /> {routeSlotCov.coveredByOthersSlotIds.length}/{routeSlotCov.totalSlots} slot</>
@@ -2100,24 +2056,15 @@ export function RoutePanel() {
                                   if (!idleInfo || !idleFit) return null;
                                   return (
                                     <div
-                                      style={{
-                                        padding: '6px 8px',
-                                        background: 'rgba(15,118,110,0.08)',
-                                        border: '1.5px solid #0f766e',
-                                        display: 'flex',
-                                        justifyContent: 'space-between',
-                                        alignItems: 'center',
-                                        gap: 6,
-                                        flexWrap: 'wrap',
-                                      }}
+                                      className="u-row u-p-6-8 u-between u-gap-6 u-wrap"
+                                      style={{ background: 'rgba(15,118,110,0.08)', border: '1.5px solid #0f766e' }}
                                     >
-                                      <span className="mono" style={{ fontSize: 10, fontWeight: 800, color: '#0f766e' }}>
+                                      <span className="mono u-fs-10 u-fw-800 u-c-teal-ink">
                                         {idleInfo.trainLabel} · Idle {idleFit.windowRangeHHMM} ({idleFit.maxFitTrips}× PP)
                                       </span>
                                       <button
                                         type="button"
-                                        className="game-btn success"
-                                        style={{ padding: '3px 8px', fontSize: 9.5 }}
+                                        className="game-btn success u-p-3-8 u-fs-9-5"
                                         onClick={() => {
                                           sfx.click();
                                           setDraftSched(idleFit.schedule);
@@ -2130,31 +2077,30 @@ export function RoutePanel() {
                                 })()}
 
                               {/* Quick GAPEKA Presets + Individual Red-Boxed Schedule Controls */}
-                              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                              <div className="u-col u-gap-8">
                                 {/* Quick GAPEKA Presets */}
-                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 5 }}>
+                                <div className="u-grid u-cols-3 u-gap-5">
                                   {isCommuterRoute(activeSchedRoute) ? (
                                     <>
                                       <button
                                         type="button"
-                                        className="game-btn primary"
-                                        style={{ padding: '5px 6px', fontSize: 10 }}
+                                        className="game-btn primary u-p-5-6 u-fs-10"
                                         onClick={() => applyPreset('commuter_dense')}
                                       >
                                         Komuter 18× PP
                                       </button>
                                       <button
                                         type="button"
-                                        className="game-btn"
-                                        style={{ padding: '5px 6px', fontSize: 10, borderColor: '#0284c7', color: '#0369a1' }}
+                                        className="game-btn u-p-5-6 u-fs-10 u-c-sky-ink"
+                                        style={{ borderColor: '#0284c7' }}
                                         onClick={() => applyPreset('commuter_rush')}
                                       >
                                         Rush Hour 24× PP
                                       </button>
                                       <button
                                         type="button"
-                                        className="game-btn"
-                                        style={{ padding: '5px 6px', fontSize: 10, borderColor: '#0f766e', color: '#0f766e' }}
+                                        className="game-btn u-p-5-6 u-fs-10 u-c-teal-ink"
+                                        style={{ borderColor: '#0f766e' }}
                                         onClick={() => applyPreset('commuter_max')}
                                       >
                                         Padat 36× PP
@@ -2164,24 +2110,21 @@ export function RoutePanel() {
                                     <>
                                       <button
                                         type="button"
-                                        className="game-btn"
-                                        style={{ padding: '5px 6px', fontSize: 10 }}
+                                        className="game-btn u-p-5-6 u-fs-10"
                                         onClick={() => applyPreset('peak_commuter')}
                                       >
                                         Komuter Puncak
                                       </button>
                                       <button
                                         type="button"
-                                        className="game-btn"
-                                        style={{ padding: '5px 6px', fontSize: 10 }}
+                                        className="game-btn u-p-5-6 u-fs-10"
                                         onClick={() => applyPreset('balanced')}
                                       >
                                         Seimbang
                                       </button>
                                       <button
                                         type="button"
-                                        className="game-btn"
-                                        style={{ padding: '5px 6px', fontSize: 10 }}
+                                        className="game-btn u-p-5-6 u-fs-10"
                                         onClick={() => applyPreset('night_express')}
                                       >
                                         Ekspres Malam
@@ -2197,11 +2140,11 @@ export function RoutePanel() {
                                     style={{ padding: '10px 12px', borderRadius: 16, background: 'var(--surface-alt)' }}
                                   >
                                     {isStep4 && schedRedStep === 2 && (
-                                      <span className="tutorial-red-tag" style={{ marginBottom: 4 }}>2. Berangkat Pagi (06:00–08:30)</span>
+                                      <span className="tutorial-red-tag u-mb-4">2. Berangkat Pagi (06:00–08:30)</span>
                                     )}
-                                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
+                                    <div className="u-flex u-between u-fs-11">
                                       <strong>Berangkat ({origCode})</strong>
-                                      <span className="mono" style={{ color: 'var(--cobalt)', fontWeight: 600 }}>
+                                      <span className="mono u-c-cobalt u-fw-600">
                                         {formatMinutesHHMM(currentSched.firstDepartureMin)}
                                       </span>
                                     </div>
@@ -2231,7 +2174,7 @@ export function RoutePanel() {
                                         }
                                       }}
                                     />
-                                    <div style={{ fontSize: 10, color: 'var(--muted)' }}>
+                                    <div className="u-fs-10 u-c-muted">
                                       Tiba {destCode}{' '}
                                       <strong className="mono">
                                         {formatMinutesWithDay(currentSched.firstDepartureMin + oneWayMin)}
@@ -2244,11 +2187,11 @@ export function RoutePanel() {
                                     style={{ padding: '10px 12px', borderRadius: 16, background: 'var(--surface-alt)' }}
                                   >
                                     {isStep4 && schedRedStep === 3 && (
-                                      <span className="tutorial-red-tag" style={{ marginBottom: 4 }}>3. Jeda Langsir ≥ 25 mnt</span>
+                                      <span className="tutorial-red-tag u-mb-4">3. Jeda Langsir ≥ 25 mnt</span>
                                     )}
-                                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
+                                    <div className="u-flex u-between u-fs-11">
                                       <strong>Kembali ({destCode})</strong>
-                                      <span className="mono" style={{ color: 'var(--rail-orange)', fontWeight: 600 }}>
+                                      <span className="mono u-fw-600" style={{ color: 'var(--rail-orange)' }}>
                                         {formatMinutesWithDay(currentSched.returnDepartureMin)}
                                       </span>
                                     </div>
@@ -2273,7 +2216,7 @@ export function RoutePanel() {
                                         }
                                       }}
                                     />
-                                    <div style={{ fontSize: 10, color: 'var(--muted)' }}>
+                                    <div className="u-fs-10 u-c-muted">
                                       Langsir <strong className="mono">{Math.max(0, analysis.turnaroundMin)} mnt</strong>
                                     </div>
                                   </div>
@@ -2285,11 +2228,11 @@ export function RoutePanel() {
                                     style={{ padding: '10px 12px', borderRadius: 16, background: 'var(--surface-alt)' }}
                                   >
                                     {isStep4 && schedRedStep === 4 && (
-                                      <span className="tutorial-red-tag" style={{ marginBottom: 4 }}>4. Pilih 2× PP (Pagi & Sore)</span>
+                                      <span className="tutorial-red-tag u-mb-4">4. Pilih 2× PP (Pagi & Sore)</span>
                                     )}
-                                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
+                                    <div className="u-flex u-between u-fs-11">
                                       <strong>Frekuensi</strong>
-                                      <span className="mono" style={{ fontWeight: 600 }}>
+                                      <span className="mono u-fw-600">
                                         {currentSched.tripsPerDay}× PP
                                       </span>
                                     </div>
@@ -2347,12 +2290,12 @@ export function RoutePanel() {
                                     style={{ padding: '10px 12px', borderRadius: 16, background: 'var(--surface-alt)' }}
                                   >
                                     {isStep4 && schedRedStep === 5 && (
-                                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4, marginBottom: 4, flexWrap: 'wrap' }}>
+                                      <div className="u-row u-between u-gap-4 u-mb-4 u-wrap">
                                         <span className="tutorial-red-tag">5. Headway → Nilai A</span>
                                         <button
                                           type="button"
-                                          className="game-btn"
-                                          style={{ padding: '1px 6px', fontSize: 9 }}
+                                          className="game-btn u-fs-9"
+                                          style={{ padding: '1px 6px' }}
                                           onClick={() => {
                                             sfx.click();
                                             setTab('routes');
@@ -2362,9 +2305,9 @@ export function RoutePanel() {
                                         </button>
                                       </div>
                                     )}
-                                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
+                                    <div className="u-flex u-between u-fs-11">
                                       <strong>Headway</strong>
-                                      <span className="mono" style={{ fontWeight: 600 }}>
+                                      <span className="mono u-fw-600">
                                         {hwLabel}
                                       </span>
                                     </div>
@@ -2398,19 +2341,17 @@ export function RoutePanel() {
                               </div>
 
                               {/* View Toggle: Authentic SVG GAPEKA Stringline vs 24H Horizontal Blocks */}
-                              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5 }}>
+                              <div className="u-grid u-cols-2 u-gap-5">
                                 <button
                                   type="button"
-                                  className={`game-btn ${scheduleView === 'gapeka' ? 'primary' : ''}`}
-                                  style={{ padding: '5px 8px', fontSize: 10.5 }}
+                                  className={`game-btn ${scheduleView === 'gapeka' ? 'primary' : ''} u-p-5-8 u-fs-10-5`}
                                   onClick={() => setScheduleView('gapeka')}
                                 >
                                   Grafik GAPEKA (Garis)
                                 </button>
                                 <button
                                   type="button"
-                                  className={`game-btn ${scheduleView === 'blocks' ? 'primary' : ''}`}
-                                  style={{ padding: '5px 8px', fontSize: 10.5 }}
+                                  className={`game-btn ${scheduleView === 'blocks' ? 'primary' : ''} u-p-5-8 u-fs-10-5`}
                                   onClick={() => setScheduleView('blocks')}
                                 >
                                   Blok Dinas 24 Jam
@@ -2426,20 +2367,23 @@ export function RoutePanel() {
                                 />
                               ) : (
                                 <div>
-                                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, marginBottom: 4 }}>
-                                    <span style={{ fontWeight: 800, textTransform: 'uppercase' }}>
+                                  <div className="u-flex u-between u-fs-10 u-mb-4">
+                                    <span className="u-fw-800" style={{ textTransform: 'uppercase' }}>
                                       BLOK PERJALANAN HARIAN (00:00 – 24:00)
                                     </span>
-                                    <span style={{ display: 'flex', gap: 8, fontSize: 9.5 }}>
-                                      <span style={{ color: 'var(--cobalt)', fontWeight: 800 }}>■ Berangkat</span>
-                                      <span style={{ color: 'var(--muted)', fontWeight: 800 }}>▤ Langsir</span>
-                                      <span style={{ color: 'var(--vermilion)', fontWeight: 800 }}>■ Kembali</span>
+                                    <span className="u-flex u-gap-8 u-fs-9-5">
+                                      <span className="u-c-cobalt u-fw-800">■ Berangkat</span>
+                                      <span className="u-c-muted u-fw-800">▤ Langsir</span>
+                                      <span className="u-c-vermilion u-fw-800">■ Kembali</span>
                                     </span>
                                   </div>
 
                                   <div className="timetable-grid">
                                     <div className="timetable-axis">
-                                      <div style={{ padding: '4px 6px', borderRight: '1px solid var(--rule-soft)', textAlign: 'center' }}>
+                                      <div
+                                        className="u-p-4-6 u-text-center"
+                                        style={{ borderRight: '1px solid var(--rule-soft)' }}
+                                      >
                                         DINAS
                                       </div>
                                       <div className="timetable-hours mono">
@@ -2559,18 +2503,13 @@ export function RoutePanel() {
                                 return (
                                   <>
                                     {(idleWins.length > 0 || currentSched.customTripBlocks) && (
-                                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                                        <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                                      <div className="u-row u-between u-gap-6 u-wrap">
+                                        <div className="u-flex u-gap-5 u-wrap">
                                           {idleWins.map((w) => (
                                             <span
                                               key={w.stationId}
-                                              className="badge-tag mono"
-                                              style={{
-                                                background: 'rgba(15,118,110,0.1)',
-                                                color: '#0f766e',
-                                                border: '1px solid rgba(15,118,110,0.4)',
-                                                fontSize: 9,
-                                              }}
+                                              className="badge-tag mono u-c-teal-ink u-fs-9"
+                                              style={{ background: 'rgba(15,118,110,0.1)', border: '1px solid rgba(15,118,110,0.4)' }}
                                             >
                                               Idle {w.stationId}: {Math.floor(w.idleMin / 60)}j {w.idleMin % 60}m ({w.rangeHHMM})
                                             </span>
@@ -2579,8 +2518,7 @@ export function RoutePanel() {
                                         {currentSched.customTripBlocks && (
                                           <button
                                             type="button"
-                                            className="game-btn"
-                                            style={{ padding: '2px 7px', fontSize: 9 }}
+                                            className="game-btn u-p-2-7 u-fs-9"
                                             onClick={() =>
                                               setDraftSched({
                                                 ...currentSched,
@@ -2610,21 +2548,13 @@ export function RoutePanel() {
                                             <td>
                                               <input
                                                 type="time"
-                                                className="mono"
+                                                className="mono u-fs-10 u-fw-800 u-c-cobalt u-bg-surface"
                                                 aria-label={`Brkt ${origCode} #${b.tripNo}`}
                                                 value={formatMinutesHHMM(b.outboundStartMin)}
                                                 onChange={(e) =>
                                                   updateTripTime(b.tripNo, 'outboundStartMin', e.target.value)
                                                 }
-                                                style={{
-                                                  width: 72,
-                                                  padding: '2px 3px',
-                                                  fontSize: 10,
-                                                  fontWeight: 800,
-                                                  color: 'var(--cobalt)',
-                                                  border: '1px solid var(--rule-soft)',
-                                                  background: 'var(--surface)',
-                                                }}
+                                                style={{ width: 72, padding: '2px 3px', border: '1px solid var(--rule-soft)' }}
                                               />
                                             </td>
                                             <td style={b.outboundEndMin >= 1440 ? { color: 'var(--cobalt)', fontWeight: 700 } : undefined}>
@@ -2633,21 +2563,13 @@ export function RoutePanel() {
                                             <td>
                                               <input
                                                 type="time"
-                                                className="mono"
+                                                className="mono u-fs-10 u-fw-800 u-c-vermilion u-bg-surface"
                                                 aria-label={`Brkt ${destCode} #${b.tripNo}`}
                                                 value={formatMinutesHHMM(b.returnStartMin)}
                                                 onChange={(e) =>
                                                   updateTripTime(b.tripNo, 'returnStartMin', e.target.value)
                                                 }
-                                                style={{
-                                                  width: 72,
-                                                  padding: '2px 3px',
-                                                  fontSize: 10,
-                                                  fontWeight: 800,
-                                                  color: 'var(--vermilion)',
-                                                  border: '1px solid var(--rule-soft)',
-                                                  background: 'var(--surface)',
-                                                }}
+                                                style={{ width: 72, padding: '2px 3px', border: '1px solid var(--rule-soft)' }}
                                               />
                                             </td>
                                             <td style={b.returnEndMin >= 1440 ? { color: 'var(--cobalt)', fontWeight: 800 } : undefined}>
@@ -2662,27 +2584,17 @@ export function RoutePanel() {
                               })()}
 
                               {/* Engineering Warnings, Overnight Info Notes & Summary */}
-                              <div style={{ fontSize: 11, fontWeight: 700, color: gradeColor }}>
+                              <div className="u-fs-11 u-fw-700" style={{ color: gradeColor }}>
                                 {analysis.summary}
                               </div>
 
                               {analysis.infoNotes.length > 0 && (
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                                <div className="u-col u-gap-4">
                                   {analysis.infoNotes.map((note, idx) => (
                                     <div
+                                      className="u-flex u-items-start u-gap-6 u-p-6-8 u-bg-cobalt-soft u-fs-10-5 u-c-cobalt u-fw-700"
                                       key={idx}
-                                      style={{
-                                        display: 'flex',
-                                        alignItems: 'flex-start',
-                                        gap: 6,
-                                        padding: '6px 8px',
-                                        background: 'var(--cobalt-soft)',
-                                        border: '1px solid var(--cobalt)',
-                                        fontSize: 10.5,
-                                        color: 'var(--cobalt)',
-                                        fontWeight: 700,
-                                        lineHeight: 1.35,
-                                      }}
+                                      style={{ border: '1px solid var(--cobalt)', lineHeight: 1.35 }}
                                     >
                                       <CalendarClock size={13} style={{ flexShrink: 0, marginTop: 1 }} />
                                       <span>{note}</span>
@@ -2692,22 +2604,12 @@ export function RoutePanel() {
                               )}
 
                               {analysis.warnings.length > 0 && (
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                                <div className="u-col u-gap-4">
                                   {analysis.warnings.map((w, idx) => (
                                     <div
+                                      className="u-flex u-items-start u-gap-6 u-p-6-8 u-bg-vermilion-soft u-fs-10-5 u-c-vermilion u-fw-700"
                                       key={idx}
-                                      style={{
-                                        display: 'flex',
-                                        alignItems: 'flex-start',
-                                        gap: 6,
-                                        padding: '6px 8px',
-                                        background: 'var(--vermilion-soft)',
-                                        border: '1px solid var(--vermilion)',
-                                        fontSize: 10.5,
-                                        color: 'var(--vermilion)',
-                                        fontWeight: 700,
-                                        lineHeight: 1.35,
-                                      }}
+                                      style={{ border: '1px solid var(--vermilion)', lineHeight: 1.35 }}
                                     >
                                       <AlertTriangle size={13} style={{ flexShrink: 0, marginTop: 1 }} />
                                       <span>{w}</span>
@@ -2740,9 +2642,9 @@ export function RoutePanel() {
                     </>
                     );
                   })() : (
-                    <div className="game-card" style={{ gap: 8 }}>
-                      <strong style={{ fontSize: 12.5 }}>Belum ada relasi dipilih</strong>
-                      <span style={{ fontSize: 11, color: 'var(--muted)' }}>
+                    <div className="game-card u-gap-8">
+                      <strong className="u-fs-12-5">Belum ada relasi dipilih</strong>
+                      <span className="u-fs-11 u-c-muted">
                         Buat relasi baru untuk mengatur Jadwal GAPEKA dan Tarif Relasi.
                       </span>
                       <button
@@ -2827,7 +2729,7 @@ export function RoutePanel() {
                   )}
                   <div className="route-builder-stations">
                     <div className={game.tutorialStep === 3 && newRouteRedStep === 1 ? 'tutorial-red-box' : undefined}>
-                      <label style={{ fontSize: 10, fontWeight: 800, color: 'var(--muted)', display: 'block', marginBottom: 3 }}>
+                      <label className="u-block u-fs-10 u-fw-800 u-c-muted u-mb-3">
                         ASAL
                       </label>
                       <StationSearchSelect
@@ -2843,7 +2745,7 @@ export function RoutePanel() {
                       />
                     </div>
                     <div className={game.tutorialStep === 3 && newRouteRedStep === 2 ? 'tutorial-red-box' : undefined}>
-                      <label style={{ fontSize: 10, fontWeight: 800, color: 'var(--muted)', display: 'block', marginBottom: 3 }}>
+                      <label className="u-block u-fs-10 u-fw-800 u-c-muted u-mb-3">
                         TUJUAN
                       </label>
                       <StationSearchSelect
@@ -2862,7 +2764,7 @@ export function RoutePanel() {
 
                   {selectableEndpointStations.length >= 4 && (
                     <div>
-                      <label style={{ fontSize: 10, fontWeight: 800, color: 'var(--muted)', display: 'block', marginBottom: 3 }}>
+                      <label className="u-block u-fs-10 u-fw-800 u-c-muted u-mb-3">
                         {isCandidateRoundTrip ? 'VIA LINGKAR' : 'VIA (OPSIONAL)'}
                       </label>
                       <StationSearchSelect
@@ -2888,7 +2790,7 @@ export function RoutePanel() {
                   )}
 
                   <div className={game.tutorialStep === 3 && newRouteRedStep === 5 ? 'tutorial-red-box' : undefined}>
-                    <label style={{ fontSize: 10, fontWeight: 800, color: 'var(--muted)' }}>
+                    <label className="u-fs-10 u-fw-800 u-c-muted">
                       NAMA RELASI
                     </label>
                     <input
@@ -2956,8 +2858,7 @@ export function RoutePanel() {
                               ) : (
                                 <button
                                   type="button"
-                                  className="game-btn primary"
-                                  style={{ padding: '4px 8px', fontSize: 10 }}
+                                  className="game-btn primary u-p-4-8 u-fs-10"
                                   disabled={!elecQuote.canElectrify}
                                   title={elecQuote.reason}
                                   onClick={() => {
@@ -3058,7 +2959,7 @@ export function RoutePanel() {
                         })()}
                     </div>
                   ) : (
-                    <div style={{ fontSize: 11.5, color: 'var(--vermilion)' }}>
+                    <div className="u-fs-11-5 u-c-vermilion">
                       Jalur tidak terhubung
                     </div>
                   )}
@@ -3108,7 +3009,7 @@ export function RoutePanel() {
                     const visibleStations = showAllSdStations ? sd.stationBreakdown : ranked.slice(0, 4);
                     return (
                       <div className={`route-demand-content ${game.tutorialStep === 3 && newRouteRedStep === 4 ? 'tutorial-red-box' : ''}`}>
-                        <div className="ops-line" style={{ marginBottom: 4 }}>
+                        <div className="ops-line u-mb-4">
                           <span
                             className="ops-chip"
                             data-tone={
@@ -3193,16 +3094,16 @@ export function RoutePanel() {
           )}
 
           {tab === 'network' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div className="u-col u-gap-10">
               {/* Trans-Java -> Banyuwangi Ketapang Expansion Tracker */}
               <div className="game-card highlight" style={{ background: ketapangUnlocked ? 'var(--emerald-soft)' : 'var(--cobalt-soft)', borderColor: ketapangUnlocked ? 'var(--emerald)' : 'var(--cobalt)' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                  <div style={{ fontSize: 12, fontWeight: 800, color: ketapangUnlocked ? 'var(--emerald)' : 'var(--cobalt)' }}>
+                <div className="u-row u-between u-gap-6">
+                  <div className="u-fs-12 u-fw-800" style={{ color: ketapangUnlocked ? 'var(--emerald)' : 'var(--cobalt)' }}>
                     {ketapangUnlocked
                       ? 'KORIDOR TRANS-JAWA HINGGA KETAPANG (BWI) TERBUKA'
                       : 'EKSPEDISI LINTAS JAWA → BANYUWANGI KETAPANG (BWI)'}
                   </div>
-                  <span className="mono" style={{ fontSize: 11, fontWeight: 800 }}>
+                  <span className="mono u-fs-11 u-fw-800">
                     {unlockedStations.length}/{allStationsCount} Stasiun
                   </span>
                 </div>
@@ -3218,21 +3119,21 @@ export function RoutePanel() {
                 <div className="gapeka-kpi-strip">
                   <div className="gapeka-kpi-cell">
                     <span className="gapeka-kpi-label">ARMADA</span>
-                    <strong className="mono" style={{ fontSize: 12 }}>{ownedTrainsCount}</strong>
+                    <strong className="mono u-fs-12">{ownedTrainsCount}</strong>
                   </div>
                   <div className="gapeka-kpi-cell">
                     <span className="gapeka-kpi-label">TRIP</span>
-                    <strong className="mono" style={{ fontSize: 12 }}>{game.totalTripsCompleted}</strong>
+                    <strong className="mono u-fs-12">{game.totalTripsCompleted}</strong>
                   </div>
                   <div className="gapeka-kpi-cell">
                     <span className="gapeka-kpi-label">OTP</span>
-                    <strong className="mono" style={{ fontSize: 12, color: game.otpPercent >= 80 ? 'var(--emerald)' : 'var(--amber)' }}>
+                    <strong className="mono u-fs-12" style={{ color: game.otpPercent >= 80 ? 'var(--emerald)' : 'var(--amber)' }}>
                       {Math.round(game.otpPercent)}%
                     </strong>
                   </div>
                   <div className="gapeka-kpi-cell">
                     <span className="gapeka-kpi-label">GAPEKA</span>
-                    <strong className="mono" style={{ fontSize: 12 }}>{configuredGapekaCount}</strong>
+                    <strong className="mono u-fs-12">{configuredGapekaCount}</strong>
                   </div>
                 </div>
               </div>
@@ -3263,54 +3164,34 @@ export function RoutePanel() {
                 });
 
                 return (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <div className="u-col u-gap-8">
                     <div
-                      className="game-card"
-                      style={{ padding: '7px 9px', gap: 6, background: 'var(--paper)' }}
+                      className="game-card u-p-7-9 u-gap-6 u-bg-paper"
                     >
                       <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: 6,
-                          padding: '4px 8px',
-                          background: 'var(--surface)',
-                          border: '1px solid var(--rule-soft)',
-                        }}
+                        className="u-row u-gap-6 u-p-4-8 u-bg-surface"
+                        style={{ border: '1px solid var(--rule-soft)' }}
                       >
                         <Search size={13} color="var(--muted)" />
                         <input
+                          className="u-border-none u-bg-none u-fs-11-5 u-fw-600 u-w-full u-c-ink"
                           type="text"
                           value={corridorSearch}
                           onChange={(e) => setCorridorSearch(e.target.value)}
                           placeholder="Cari koridor, kota, atau stasiun..."
-                          style={{
-                            border: 'none',
-                            outline: 'none',
-                            background: 'transparent',
-                            fontSize: 11.5,
-                            fontWeight: 600,
-                            width: '100%',
-                            color: 'var(--ink)',
-                          }}
+                          style={{ outline: 'none' }}
                         />
                         {corridorSearch && (
                           <button
+                            className="u-border-none u-bg-none u-pointer u-p-2 u-c-muted"
                             type="button"
                             onClick={() => setCorridorSearch('')}
-                            style={{
-                              border: 'none',
-                              background: 'transparent',
-                              cursor: 'pointer',
-                              padding: 2,
-                              color: 'var(--muted)',
-                            }}
                           >
                             <X size={11} />
                           </button>
                         )}
                       </div>
-                      <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                      <div className="u-flex u-gap-4 u-wrap">
                         {(
                           [
                             ['all', `Semua (${allBundles.length})`],
@@ -3323,8 +3204,7 @@ export function RoutePanel() {
                           <button
                             key={id}
                             type="button"
-                            className={`game-btn ${corridorFilter === id ? 'primary' : ''}`}
-                            style={{ padding: '3px 7px', fontSize: 9.5 }}
+                            className={`game-btn ${corridorFilter === id ? 'primary' : ''} u-p-3-7 u-fs-9-5`}
                             onClick={() => {
                               sfx.click();
                               setCorridorFilter(id);
@@ -3338,7 +3218,7 @@ export function RoutePanel() {
 
                     {filteredBundles.length === 0 ? (
                       <div className="game-card">
-                        <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+                        <div className="u-fs-11-5 u-c-muted">
                           Tidak ada hasil
                         </div>
                       </div>
@@ -3361,48 +3241,41 @@ export function RoutePanel() {
                             style={{ padding: isExpanded ? undefined : '8px 10px', gap: isExpanded ? 7 : 0 }}
                           >
                             <div
-                              style={{
-                                display: 'flex',
-                                justifyContent: 'space-between',
-                                alignItems: 'center',
-                                gap: 8,
-                                cursor: 'pointer',
-                              }}
+                              className="u-row u-between u-gap-8 u-pointer"
                               onClick={() => {
                                 sfx.click();
                                 setExpandedCorridorId(isExpanded ? null : corridor.id);
                               }}
                             >
-                              <div style={{ flex: 1, minWidth: 0 }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
-                                  <span style={{ fontSize: 12.5, fontWeight: 800 }}>
+                              <div className="u-flex-1 u-min-w-0">
+                                <div className="u-row u-gap-5 u-wrap">
+                                  <span className="u-fs-12-5 u-fw-800">
                                     {corridor.title}
                                   </span>
-                                  <span className="mono" style={{ fontSize: 10, fontWeight: 700, color: 'var(--cobalt)' }}>
+                                  <span className="mono u-fs-10 u-fw-700 u-c-cobalt">
                                     {fromCode}↔{toCode}
                                   </span>
                                   {!corridor.unlocked ? (
                                     <span
-                                      className="badge-tag"
+                                      className="badge-tag u-fs-8-5"
                                       style={{
                                         background: corridor.isInactive
-                                          ? 'var(--amber-soft)'
-                                          : isKetapangCorr
-                                            ? 'var(--vermilion-soft)'
-                                            : 'var(--cobalt-soft)',
-                                        color: corridor.isInactive
-                                          ? 'var(--amber)'
-                                          : isKetapangCorr
-                                            ? 'var(--vermilion)'
-                                            : 'var(--cobalt)',
-                                        border: `1px solid ${
-                                          corridor.isInactive
-                                            ? 'var(--amber)'
+                                            ? 'var(--amber-soft)'
                                             : isKetapangCorr
-                                              ? 'var(--vermilion)'
-                                              : 'var(--cobalt)'
-                                        }`,
-                                        fontSize: 8.5,
+                                              ? 'var(--vermilion-soft)'
+                                              : 'var(--cobalt-soft)',
+                                        color: corridor.isInactive
+                                      ? 'var(--amber)'
+                                      : isKetapangCorr
+                                        ? 'var(--vermilion)'
+                                        : 'var(--cobalt)',
+                                        border: `1px solid ${
+                                      corridor.isInactive
+                                        ? 'var(--amber)'
+                                        : isKetapangCorr
+                                          ? 'var(--vermilion)'
+                                          : 'var(--cobalt)'
+                                    }`,
                                         padding: '1px 5px',
                                       }}
                                     >
@@ -3410,32 +3283,25 @@ export function RoutePanel() {
                                     </span>
                                   ) : (
                                     <span
-                                      className="badge-tag mono"
-                                      style={{
-                                        background: 'var(--emerald-soft)',
-                                        color: 'var(--emerald)',
-                                        border: '1px solid var(--emerald)',
-                                        fontSize: 8.5,
-                                        padding: '1px 5px',
-                                      }}
+                                      className="badge-tag mono u-bg-emerald-soft u-c-emerald u-fs-8-5"
+                                      style={{ border: '1px solid var(--emerald)', padding: '1px 5px' }}
                                     >
                                       {corridor.isDoubleTrackAll ? '2T AKTIF' : '1T AKTIF'}
                                     </span>
                                   )}
                                 </div>
-                                <div className="mono" style={{ fontSize: 9.5, color: 'var(--muted)', marginTop: 2 }}>
+                                <div className="mono u-fs-9-5 u-c-muted u-mt-2">
                                   {corridor.totalDistanceKm} km • {corridor.isDoubleTrackAll ? 'Jalur Ganda' : 'Jalur Tunggal'}
                                   {corridor.smallStationIds.length > 0 ? ` • +${corridor.smallStationIds.length} Stasiun` : ''}
                                   {!corridor.unlocked ? <> • <PriceTag amount={corridor.totalUnlockCost} size="xs" /></> : ''}
                                 </div>
                               </div>
 
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
+                              <div className="u-row u-gap-5 u-shrink-0">
                                 {!corridor.unlocked && evalU.canUnlock && (
                                   <button
                                     type="button"
-                                    className="game-btn primary"
-                                    style={{ padding: '4px 8px', fontSize: 10 }}
+                                    className="game-btn primary u-p-4-8 u-fs-10"
                                     onClick={(e) => {
                                       e.stopPropagation();
                                       sfx.click();
@@ -3445,30 +3311,25 @@ export function RoutePanel() {
                                     <LockOpen size={11} /> Buka
                                   </button>
                                 )}
-                                <span style={{ color: 'var(--muted)', display: 'inline-flex', alignItems: 'center' }}>
+                                <span className="u-iflex u-c-muted u-items-center">
                                   {isExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
                                 </span>
                               </div>
                             </div>
 
                             {isExpanded && (
-                              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, borderTop: '1px solid var(--rule-soft)', paddingTop: 7 }}>
-                                <div className="mono" style={{ fontSize: 9.5, color: 'var(--muted)' }}>
+                              <div className="u-col u-gap-6" style={{ borderTop: '1px solid var(--rule-soft)', paddingTop: 7 }}>
+                                <div className="mono u-fs-9-5 u-c-muted">
                                   {corridor.stationIds.map((sid) => game.stations[sid]?.name ?? sid).join(' → ')}
                                 </div>
 
                                 {!corridor.unlocked && evalU.items.length > 0 && (
-                                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                                  <div className="u-flex u-wrap u-gap-4">
                                     {evalU.items.map((item) => (
                                       <span
                                         key={item.label}
-                                        className="badge-tag"
-                                        style={{
-                                          fontSize: 9,
-                                          background: item.met ? 'var(--emerald-soft)' : 'var(--paper)',
-                                          color: item.met ? 'var(--emerald)' : 'var(--muted)',
-                                          border: `1px solid ${item.met ? 'var(--emerald)' : 'var(--rule-soft)'}`,
-                                        }}
+                                        className="badge-tag u-fs-9"
+                                        style={{ background: item.met ? 'var(--emerald-soft)' : 'var(--paper)', color: item.met ? 'var(--emerald)' : 'var(--muted)', border: `1px solid ${item.met ? 'var(--emerald)' : 'var(--rule-soft)'}` }}
                                       >
                                         <StatusMark ok={item.met} size={10} /> {item.label}
                                       </span>
@@ -3496,7 +3357,7 @@ export function RoutePanel() {
                                           : <>{corridor.isInactive ? 'Reaktivasi' : 'Buka Koridor'} <PriceTag amount={corridor.totalUnlockCost} size="xs" /></>}
                                   </button>
                                 ) : (
-                                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                                  <div className="u-row u-wrap u-gap-6">
                                     {firstSingleSeg ? (
                                       <button
                                         type="button"
@@ -3508,7 +3369,7 @@ export function RoutePanel() {
                                         <PriceTag amount={getDoubleTrackUpgradeCost(game, firstSingleSeg)} size="xs" />
                                       </button>
                                     ) : (
-                                      <span style={{ fontSize: 10.5, color: 'var(--emerald)', fontWeight: 800 }}>
+                                      <span className="u-fs-10-5 u-c-emerald u-fw-800">
                                         <StatusMark ok /> Jalur Ganda Aktif
                                       </span>
                                     )}
@@ -3517,16 +3378,8 @@ export function RoutePanel() {
                                       if (laaAll) {
                                         return (
                                           <span
-                                            className="badge-tag mono"
-                                            style={{
-                                              background: 'rgba(2, 132, 199, 0.14)',
-                                              color: '#0369a1',
-                                              fontSize: 9.5,
-                                              padding: '2px 7px',
-                                              display: 'inline-flex',
-                                              alignItems: 'center',
-                                              gap: 3,
-                                            }}
+                                            className="badge-tag mono u-iflex u-c-sky-ink u-fs-9-5 u-p-2-7 u-items-center u-gap-3"
+                                            style={{ background: 'rgba(2, 132, 199, 0.14)' }}
                                           >
                                             <Zap size={10} /> LAA 1500V Aktif
                                           </span>
@@ -3536,8 +3389,7 @@ export function RoutePanel() {
                                       return (
                                         <button
                                           type="button"
-                                          className="game-btn primary"
-                                          style={{ fontSize: 10, padding: '4px 8px' }}
+                                          className="game-btn primary u-fs-10 u-p-4-8"
                                           disabled={!elecQ.canElectrify}
                                           title={elecQ.reason}
                                           onClick={() => electrifyCorridor(elecQ.segmentIds)}

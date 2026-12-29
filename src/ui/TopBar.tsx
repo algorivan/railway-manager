@@ -127,16 +127,8 @@ export function TopBar() {
           </span>
           {game.cash < 0 && (
             <span
-              className="mono"
-              style={{
-                fontSize: 8.5,
-                fontWeight: 900,
-                padding: '1px 4px',
-                borderRadius: 4,
-                background: 'var(--vermilion)',
-                color: '#fff',
-                letterSpacing: '0.03em',
-              }}
+              className="mono u-fs-8-5 u-fw-900 u-p-1-4 u-r-4 u-c-white"
+              style={{ background: 'var(--vermilion)', letterSpacing: '0.03em' }}
             >
               DEFISIT
             </span>

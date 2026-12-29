@@ -50,13 +50,8 @@ export function PanelSideGuide({
           {checklist.map((it) => (
             <span
               key={it.label}
-              className="badge-tag mono"
-              style={{
-                background: it.ok ? 'var(--emerald)' : '#ffffff',
-                color: it.ok ? '#ffffff' : '#991b1b',
-                border: `1px solid ${it.ok ? 'var(--emerald)' : '#ef4444'}`,
-                fontSize: 9.5,
-              }}
+              className="badge-tag mono u-fs-9-5"
+              style={{ background: it.ok ? 'var(--emerald)' : '#ffffff', color: it.ok ? '#ffffff' : '#991b1b', border: `1px solid ${it.ok ? 'var(--emerald)' : '#ef4444'}` }}
             >
               <StatusMark ok={it.ok} size={10} /> {it.label}
             </span>

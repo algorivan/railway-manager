@@ -266,8 +266,7 @@ export function DepotFuelPanel() {
             actions={
               <button
                 type="button"
-                className="game-btn primary"
-                style={{ padding: '4px 10px', fontSize: 10 }}
+                className="game-btn primary u-p-4-10 u-fs-10"
                 onClick={() => {
                   sfx.click();
                   setFuelRedStep((s) => (s === 1 ? 2 : 1));
@@ -325,15 +324,11 @@ export function DepotFuelPanel() {
                   {game.tutorialStep === 5 && fuelRedStep === 2 && (
                     <span className="tutorial-red-tag">2. Isi Tangki Solar Depo</span>
                   )}
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span style={{ fontSize: 12, fontWeight: 800 }}>STOK SOLAR DEPO</span>
+                  <div className="u-row u-between">
+                    <span className="u-fs-12 u-fw-800">STOK SOLAR DEPO</span>
                     <span
-                      className="mono"
-                      style={{
-                        fontSize: 14,
-                        fontWeight: 800,
-                        color: pct < 25 ? 'var(--vermilion)' : 'var(--emerald)',
-                      }}
+                      className="mono u-fs-14 u-fw-800"
+                      style={{ color: pct < 25 ? 'var(--vermilion)' : 'var(--emerald)' }}
                     >
                       {pct}%
                     </span>
@@ -350,17 +345,17 @@ export function DepotFuelPanel() {
                     />
                   </div>
 
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
+                  <div className="u-flex u-between u-fs-12">
                     <span className="mono">
                       <strong>{Math.round(fuel.currentLiters).toLocaleString('id-ID')} L</strong> dari{' '}
                       {fuel.maxCapacityLiters.toLocaleString('id-ID')} L
                     </span>
-                    <span style={{ color: 'var(--muted)', fontSize: 11 }}>
+                    <span className="u-c-muted u-fs-11">
                       Tangki Lv.{tankUpgrade.currentLevel}/{tankUpgrade.maxLevel}
                     </span>
                   </div>
 
-                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  <div className="u-flex u-gap-6 u-wrap">
                     {(() => {
                       const smallStep = fuel.maxCapacityLiters >= 300_000 ? 50_000 : fuel.maxCapacityLiters >= 120_000 ? 15_000 : 2_000;
                       const medStep = fuel.maxCapacityLiters >= 300_000 ? 150_000 : fuel.maxCapacityLiters >= 120_000 ? 50_000 : 5_000;
@@ -400,20 +395,17 @@ export function DepotFuelPanel() {
                   const todayElecRp = Math.round(game.finance.todayElectricityCost ?? 0);
                   return (
                     <div
-                      className="game-card"
-                      style={{
-                        background: 'var(--surface-tint-blue)',
-                        gap: 8,
-                      }}
+                      className="game-card u-gap-8"
+                      style={{ background: 'var(--surface-tint-blue)' }}
                     >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12.5, fontWeight: 600, color: 'var(--cobalt)' }}>
+                      <div className="u-row u-between u-gap-6">
+                        <span className="u-iflex u-items-center u-gap-5 u-fs-12-5 u-fw-600 u-c-cobalt">
                           <Zap size={14} /> LAA 1500V DC
                         </span>
                         <InfoGuideButton topic="krl" />
                       </div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 11.5 }}>
-                        <span style={{ color: 'var(--ink)', fontWeight: 500 }}>
+                      <div className="u-row u-between u-gap-8 u-wrap u-fs-11-5">
+                        <span className="u-c-ink u-fw-500">
                           <strong className="mono">{krlCount}</strong> KRL · <strong className="mono">{electrifiedUnlocked}</strong> petak · <strong>BY Manggarai</strong>
                         </span>
                         <PriceTag amount={todayElecRp} tone="cost" size="xs" />
@@ -430,38 +422,31 @@ export function DepotFuelPanel() {
                   {game.tutorialStep === 5 && fuelRedStep === 1 && (
                     <span className="tutorial-red-tag">1. Pantau Grafik Harga Solar</span>
                   )}
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span style={{ fontSize: 12, fontWeight: 800 }}>HARGA SOLAR INDUSTRI</span>
-                    <span className="mono" style={{ fontSize: 14, fontWeight: 800, color: priceStatus.color }}>
+                  <div className="u-row u-between">
+                    <span className="u-fs-12 u-fw-800">HARGA SOLAR INDUSTRI</span>
+                    <span className="mono u-fs-14 u-fw-800" style={{ color: priceStatus.color }}>
                       <PriceTag amount={fuel.marketPricePerLiter} exact suffix="per L" size="xs" /> · {priceStatus.label}
                     </span>
                   </div>
 
                   <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'flex-end',
-                      gap: 3,
-                      height: 46,
-                      padding: '5px 4px 2px',
-                      background: 'var(--paper)',
-                      border: '1px solid var(--rule-soft)',
-                    }}
+                    className="u-flex u-items-end u-gap-3 u-bg-paper"
+                    style={{ height: 46, padding: '5px 4px 2px', border: '1px solid var(--rule-soft)' }}
                   >
                     {fuel.priceHistory.map((p, idx) => {
                       const hPct = Math.max(15, ((p - minH) / Math.max(500, maxH - minH)) * 100);
                       return (
                         <div
+                          className="u-flex-1"
                           key={idx}
                           style={{
-                            flex: 1,
                             height: `${hPct}%`,
                             background:
-                              p <= 11_200
-                                ? 'var(--emerald)'
-                                : p >= 14_200
-                                  ? 'var(--vermilion)'
-                                  : 'var(--cobalt)',
+                                p <= 11_200
+                                  ? 'var(--emerald)'
+                                  : p >= 14_200
+                                    ? 'var(--vermilion)'
+                                    : 'var(--cobalt)',
                             opacity: idx === fuel.priceHistory.length - 1 ? 1 : 0.55,
                           }}
                         />
@@ -484,8 +469,8 @@ export function DepotFuelPanel() {
 
                 {/* Bengkel Depo P1–P12 */}
                 <div className="game-card">
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 800 }}>
+                  <div className="u-row u-between u-gap-8">
+                    <div className="u-row u-gap-6 u-fs-12 u-fw-800">
                       <Wrench size={14} color="var(--cobalt)" />
                       <span>
                         BENGKEL DEPO P1–P12 ({activeDepotMaint.length}/{fuel.serviceSlots})
@@ -494,8 +479,7 @@ export function DepotFuelPanel() {
                     </div>
                     <button
                       type="button"
-                      className="game-btn"
-                      style={{ padding: '4px 9px', fontSize: 10.5 }}
+                      className="game-btn u-p-4-9 u-fs-10-5"
                       disabled={fuel.serviceSlotLevel >= 5 || game.cash < slotUpgradeCost}
                       onClick={upgradeServiceSlots}
                     >
@@ -506,23 +490,19 @@ export function DepotFuelPanel() {
                   </div>
 
                   {activeDepotMaint.length === 0 ? (
-                    <div style={{ fontSize: 11, color: 'var(--muted)' }}>
+                    <div className="u-fs-11 u-c-muted">
                       Tidak ada KA dalam perawatan berkala
                     </div>
                   ) : (
-                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    <div className="u-flex u-gap-6 u-wrap">
                       {activeDepotMaint.map((t) => {
                         const tier = t.maintenance?.activeServiceKind ?? 'P1';
                         const hrs = (t.timerSimSec / 3600).toFixed(1);
                         return (
                           <div
                             key={t.id}
-                            className="badge-tag mono"
-                            style={{
-                              background: 'var(--amber-soft)',
-                              color: 'var(--amber)',
-                              border: '1px solid var(--amber)',
-                            }}
+                            className="badge-tag mono u-bg-amber-soft u-c-amber"
+                            style={{ border: '1px solid var(--amber)' }}
                           >
                             {t.name} ({tier}) · {hrs}j
                           </div>
@@ -531,20 +511,19 @@ export function DepotFuelPanel() {
                     </div>
                   )}
 
-                  <div style={{ paddingTop: 6, borderTop: '1px dashed var(--rule-soft)', display: 'grid', gap: 6 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 10.5 }}>
-                      <strong style={{ color: 'var(--ink)' }}>JADWAL MASSAL</strong>
+                  <div className="u-grid u-gap-6" style={{ paddingTop: 6, borderTop: '1px dashed var(--rule-soft)' }}>
+                    <div className="u-row u-between u-fs-10-5">
+                      <strong className="u-c-ink">JADWAL MASSAL</strong>
                       {queuedDepotMaint.length > 0 && (
-                        <span className="mono" style={{ color: 'var(--cobalt)', fontWeight: 800 }}>
+                        <span className="mono u-c-cobalt u-fw-800">
                           {queuedDepotMaint.length} antre
                         </span>
                       )}
                     </div>
-                    <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                    <div className="u-flex u-gap-5 u-wrap">
                       <button
                         type="button"
-                        className={`game-btn${overdueDepotTrains.length > 0 ? ' danger' : ''}`}
-                        style={{ flex: 1, fontSize: 10.5, padding: '5px 7px' }}
+                        className={`game-btn${overdueDepotTrains.length > 0 ? ' danger' : ''} u-flex-1 u-fs-10-5 u-p-5-7`}
                         disabled={overdueDepotTrains.length === 0}
                         onClick={() => scheduleBulkMaintenance({ minUrgency: 'overdue', includePa: false })}
                       >
@@ -552,8 +531,7 @@ export function DepotFuelPanel() {
                       </button>
                       <button
                         type="button"
-                        className="game-btn"
-                        style={{ flex: 1, fontSize: 10.5, padding: '5px 7px' }}
+                        className="game-btn u-flex-1 u-fs-10-5 u-p-5-7"
                         disabled={dueDepotTrains.length === 0}
                         onClick={() => scheduleBulkMaintenance({ minUrgency: 'due', includePa: false })}
                       >
@@ -561,8 +539,7 @@ export function DepotFuelPanel() {
                       </button>
                       <button
                         type="button"
-                        className="game-btn"
-                        style={{ flex: 1, fontSize: 10.5, padding: '5px 7px' }}
+                        className="game-btn u-flex-1 u-fs-10-5 u-p-5-7"
                         disabled={upcomingTrains.length === 0}
                         onClick={() => scheduleBulkMaintenance({ minUrgency: 'upcoming', includePa: false })}
                       >
@@ -570,18 +547,8 @@ export function DepotFuelPanel() {
                       </button>
                     </div>
                     <label
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 8,
-                        padding: '5px 8px',
-                        borderRadius: 8,
-                        background: 'var(--surface-alt)',
-                        border: '1px solid var(--rule-soft)',
-                        fontSize: 10.5,
-                        cursor: 'pointer',
-                      }}
+                      className="u-row u-between u-gap-8 u-p-5-8 u-r-8 u-bg-surface-alt u-fs-10-5 u-pointer"
+                      style={{ border: '1px solid var(--rule-soft)' }}
                     >
                       <span>
                         <strong>Auto-Jadwal P1–P12</strong> saat jatuh tempo
@@ -597,26 +564,24 @@ export function DepotFuelPanel() {
 
                 {/* Overhaul PA Balai Yasa */}
                 <div className="game-card">
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 800 }}>
+                  <div className="u-row u-between u-gap-8">
+                    <div className="u-row u-gap-6 u-fs-12 u-fw-800">
                       <span>
                         OVERHAUL PA BALAI YASA ({activeBalaiYasaMaint.length}/{balaiYasaSlots} BAY)
                       </span>
                       <InfoGuideButton topic="maintenance" />
                     </div>
-                    <div style={{ display: 'flex', gap: 5 }}>
+                    <div className="u-flex u-gap-5">
                       <button
                         type="button"
-                        className="game-btn"
-                        style={{ padding: '4px 8px', fontSize: 10 }}
+                        className="game-btn u-p-4-8 u-fs-10"
                         onClick={() => setTab('balai_yasa')}
                       >
                         Kelola BY
                       </button>
                       <button
                         type="button"
-                        className="game-btn"
-                        style={{ padding: '4px 8px', fontSize: 10 }}
+                        className="game-btn u-p-4-8 u-fs-10"
                         disabled={balaiYasaLevel >= 5 || game.cash < balaiYasaUpgradeCost}
                         onClick={upgradeBalaiYasaSlots}
                       >
@@ -626,22 +591,18 @@ export function DepotFuelPanel() {
                   </div>
 
                   {activeBalaiYasaMaint.length === 0 ? (
-                    <div style={{ fontSize: 11, color: 'var(--muted)' }}>
+                    <div className="u-fs-11 u-c-muted">
                       Bay PA kosong{queuedBalaiYasaMaint.length > 0 ? ` · ${queuedBalaiYasaMaint.length} antre` : ''}
                     </div>
                   ) : (
-                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    <div className="u-flex u-gap-6 u-wrap">
                       {activeBalaiYasaMaint.map((t) => {
                         const hrs = Math.max(1, Math.ceil(t.timerSimSec / 3600));
                         return (
                           <div
                             key={t.id}
-                            className="badge-tag mono"
-                            style={{
-                              background: 'var(--rail-orange-soft)',
-                              color: '#b45309',
-                              border: '1px solid var(--rail-orange)',
-                            }}
+                            className="badge-tag mono u-c-amber-ink"
+                            style={{ background: 'var(--rail-orange-soft)', border: '1px solid var(--rail-orange)' }}
                           >
                             {t.name} ({t.maintenance?.activeBalaiYasaName ?? 'BY'}) · {hrs}j
                           </div>
@@ -651,29 +612,23 @@ export function DepotFuelPanel() {
                   )}
 
                   {paAttentionTrains.length > 0 && (
-                    <div style={{ display: 'grid', gap: 5 }}>
+                    <div className="u-grid u-gap-5">
                       {paAttentionTrains.map(({ train: t, maint }) => {
                         const paSpec = getMaintenanceTierSpec('PA', t.locoSpecId);
                         return (
                           <div
+                            className="u-row u-between u-gap-8 u-p-5-8 u-r-8 u-fs-10-5"
                             key={t.id}
                             style={{
-                              display: 'flex',
-                              justifyContent: 'space-between',
-                              alignItems: 'center',
-                              gap: 8,
-                              padding: '5px 8px',
-                              borderRadius: 8,
                               background:
-                                maint.pa.urgency === 'critical' || maint.pa.urgency === 'overdue'
-                                  ? 'var(--vermilion-soft)'
-                                  : 'var(--amber-soft)',
+                                  maint.pa.urgency === 'critical' || maint.pa.urgency === 'overdue'
+                                    ? 'var(--vermilion-soft)'
+                                    : 'var(--amber-soft)',
                               border: `1px solid ${
-                                maint.pa.urgency === 'critical' || maint.pa.urgency === 'overdue'
-                                  ? 'var(--vermilion)'
-                                  : 'var(--amber)'
-                              }`,
-                              fontSize: 10.5,
+                            maint.pa.urgency === 'critical' || maint.pa.urgency === 'overdue'
+                              ? 'var(--vermilion)'
+                              : 'var(--amber)'
+                          }`,
                             }}
                           >
                             <span>
@@ -682,8 +637,7 @@ export function DepotFuelPanel() {
                             </span>
                             <button
                               type="button"
-                              className="game-btn primary"
-                              style={{ padding: '4px 8px', fontSize: 10 }}
+                              className="game-btn primary u-p-4-8 u-fs-10"
                               onClick={() => sendToMaintenance(t.id, 'auto', undefined, 'PA')}
                             >
                               Kirim PA <PriceTag amount={paSpec.costRp} size="xs" />
@@ -695,18 +649,8 @@ export function DepotFuelPanel() {
                   )}
 
                   <label
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 8,
-                      padding: '5px 8px',
-                      borderRadius: 8,
-                      background: 'var(--surface-alt)',
-                      border: '1px solid var(--rule-soft)',
-                      fontSize: 10.5,
-                      cursor: 'pointer',
-                    }}
+                    className="u-row u-between u-gap-8 u-p-5-8 u-r-8 u-bg-surface-alt u-fs-10-5 u-pointer"
+                    style={{ border: '1px solid var(--rule-soft)' }}
                   >
                     <span>
                       <strong>Auto-Jadwal PA</strong> saat jatuh tempo
@@ -721,18 +665,18 @@ export function DepotFuelPanel() {
 
                 {/* Kereta Penolong (NR), Hambatan Jalur & Insiden */}
                 <div className="game-card">
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 800 }}>
+                  <div className="u-row u-between u-gap-8">
+                    <div className="u-row u-gap-6 u-fs-12 u-fw-800">
                       <span>KERETA PENOLONG (NR · {rescueUnits.length})</span>
                       <InfoGuideButton topic="rescue" />
                     </div>
-                    <span className="mono" style={{ fontSize: 10, color: 'var(--muted)' }}>
+                    <span className="mono u-fs-10 u-c-muted">
                       {eligibleRescueDepots.length} Depo Besar
                     </span>
                   </div>
 
                   {unpaidAccidents.length > 0 && (
-                    <div style={{ display: 'grid', gap: 5 }}>
+                    <div className="u-grid u-gap-5">
                       {unpaidAccidents.map((inc) => {
                         const seg = game.segments[inc.segmentId];
                         const stA = seg ? game.stations[seg.fromId] : undefined;
@@ -747,32 +691,23 @@ export function DepotFuelPanel() {
                               : 'Insiden JPL';
                         return (
                           <div
+                            className="u-row u-between u-gap-8 u-p-6-8 u-bg-vermilion-soft u-r-8"
                             key={inc.id}
-                            style={{
-                              display: 'flex',
-                              justifyContent: 'space-between',
-                              alignItems: 'center',
-                              gap: 8,
-                              padding: '6px 8px',
-                              background: 'var(--vermilion-soft)',
-                              border: '1px solid var(--vermilion)',
-                              borderRadius: 8,
-                            }}
+                            style={{ border: '1px solid var(--vermilion)' }}
                           >
-                            <div style={{ minWidth: 0 }}>
-                              <strong style={{ fontSize: 11, color: 'var(--vermilion)' }}>
+                            <div className="u-min-w-0">
+                              <strong className="u-fs-11 u-c-vermilion">
                                 {kindLabel} · {inc.trainName} ({inc.totalCasualties} Korban)
                               </strong>
-                              <div className="mono" style={{ fontSize: 9.5, color: 'var(--ink)' }}>
+                              <div className="mono u-fs-9-5 u-c-ink">
                                 Santunan: <PriceTag amount={inc.compensationAmount} size="xs" />
                               </div>
                             </div>
-                            <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
+                            <div className="u-flex u-gap-4 u-shrink-0">
                               {midLat !== null && midLng !== null && (
                                 <button
                                   type="button"
-                                  className="game-btn"
-                                  style={{ padding: '4px 7px', fontSize: 10 }}
+                                  className="game-btn u-p-4-7 u-fs-10"
                                   onClick={() => {
                                     focusMapLocation(midLat, midLng, 2.6);
                                     setActivePanel(null);
@@ -783,8 +718,7 @@ export function DepotFuelPanel() {
                               )}
                               <button
                                 type="button"
-                                className="game-btn danger"
-                                style={{ padding: '4px 8px', fontSize: 10 }}
+                                className="game-btn danger u-p-4-8 u-fs-10"
                                 disabled={game.cash < inc.compensationAmount}
                                 onClick={() => payAccidentCompensation(inc.id)}
                               >
@@ -798,24 +732,16 @@ export function DepotFuelPanel() {
                   )}
 
                   {activeHazards.length > 0 && (
-                    <div style={{ display: 'grid', gap: 5 }}>
+                    <div className="u-grid u-gap-5">
                       {activeHazards.map((hz) => (
                         <div
+                          className="u-row u-between u-gap-8 u-p-6-8 u-r-8 u-bg-vermilion-soft"
                           key={hz.id}
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            gap: 8,
-                            padding: '6px 8px',
-                            borderRadius: 8,
-                            background: 'var(--vermilion-soft)',
-                            border: '1px solid var(--vermilion)',
-                          }}
+                          style={{ border: '1px solid var(--vermilion)' }}
                         >
-                          <div style={{ fontSize: 10.5 }}>
-                            <strong style={{ color: 'var(--vermilion)' }}>{hz.title}</strong>
-                            <div className="mono" style={{ fontSize: 9.5, color: 'var(--ink)' }}>
+                          <div className="u-fs-10-5">
+                            <strong className="u-c-vermilion">{hz.title}</strong>
+                            <div className="mono u-fs-9-5 u-c-ink">
                               Sisa {Math.max(1, Math.ceil(hz.remainingWorkSimSec / 3600))}j ·{' '}
                               {hz.assignedRescueIds.length} NR
                             </div>
@@ -823,8 +749,7 @@ export function DepotFuelPanel() {
                           {!hz.autoClearAtSimSec && (
                             <button
                               type="button"
-                              className="game-btn primary"
-                              style={{ padding: '4px 8px', fontSize: 10, flexShrink: 0 }}
+                              className="game-btn primary u-p-4-8 u-fs-10 u-shrink-0"
                               onClick={() => dispatchRescueToHazard(hz.id)}
                             >
                               + Kirim NR
@@ -836,7 +761,7 @@ export function DepotFuelPanel() {
                   )}
 
                   {brokenTrains.length > 0 && (
-                    <div style={{ display: 'grid', gap: 5 }}>
+                    <div className="u-grid u-gap-5">
                       {brokenTrains.map((bt) => {
                         const est = estimateRescueDispatch(game, bt.id);
                         const assignedRu = bt.assignedRescueUnitId
@@ -844,23 +769,15 @@ export function DepotFuelPanel() {
                           : null;
                         return (
                           <div
+                            className="u-row u-between u-gap-8 u-p-6-8 u-bg-vermilion-soft u-r-8"
                             key={bt.id}
-                            style={{
-                              display: 'flex',
-                              justifyContent: 'space-between',
-                              alignItems: 'center',
-                              gap: 8,
-                              padding: '6px 8px',
-                              background: 'var(--vermilion-soft)',
-                              border: '1px solid var(--vermilion)',
-                              borderRadius: 8,
-                            }}
+                            style={{ border: '1px solid var(--vermilion)' }}
                           >
-                            <div style={{ minWidth: 0 }}>
-                              <strong style={{ fontSize: 11, color: 'var(--vermilion)' }}>
+                            <div className="u-min-w-0">
+                              <strong className="u-fs-11 u-c-vermilion">
                                 {bt.name} MOGOK ({Math.round(bt.delayMin ?? 0)} mnt)
                               </strong>
-                              <div className="mono" style={{ fontSize: 9.5, color: 'var(--ink)' }}>
+                              <div className="mono u-fs-9-5 u-c-ink">
                                 {assignedRu
                                   ? `${assignedRu.code}: ${assignedRu.status === 'recovering' ? 'Evakuasi' : 'Menuju lokasi'}`
                                   : est
@@ -871,8 +788,7 @@ export function DepotFuelPanel() {
                             {!assignedRu && est && (
                               <button
                                 type="button"
-                                className="game-btn primary"
-                                style={{ padding: '4px 8px', fontSize: 10, flexShrink: 0 }}
+                                className="game-btn primary u-p-4-8 u-fs-10 u-shrink-0"
                                 disabled={game.cash < est.dispatchFee}
                                 onClick={() => dispatchRescueUnit(bt.id)}
                               >
@@ -885,7 +801,7 @@ export function DepotFuelPanel() {
                     </div>
                   )}
 
-                  <div style={{ display: 'grid', gap: 5 }}>
+                  <div className="u-grid u-gap-5">
                     {rescueUnits.map((ru) => {
                       const homeSt = game.stations[ru.homeDepotStationId];
                       const curSt = game.stations[ru.currentStationId];
@@ -899,49 +815,37 @@ export function DepotFuelPanel() {
                               : 'KEMBALI';
                       return (
                         <div
+                          className="u-row u-between u-gap-8 u-p-6-8 u-bg-paper u-r-8"
                           key={ru.id}
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            gap: 8,
-                            padding: '6px 8px',
-                            background: 'var(--paper)',
-                            border: '1px solid var(--rule-soft)',
-                            borderRadius: 8,
-                          }}
+                          style={{ border: '1px solid var(--rule-soft)' }}
                         >
-                          <div style={{ minWidth: 0 }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11 }}>
+                          <div className="u-min-w-0">
+                            <div className="u-row u-gap-6 u-fs-11">
                               <strong className="mono">{ru.code}</strong>
                               <span
-                                className="mono"
+                                className="mono u-fs-9 u-fw-800 u-r-4"
                                 style={{
-                                  fontSize: 9,
-                                  fontWeight: 800,
                                   padding: '1px 5px',
-                                  borderRadius: 4,
                                   background:
-                                    ru.status === 'standby'
-                                      ? 'rgba(15,118,110,0.12)'
-                                      : 'var(--amber-soft)',
+                                      ru.status === 'standby'
+                                        ? 'rgba(15,118,110,0.12)'
+                                        : 'var(--amber-soft)',
                                   color: ru.status === 'standby' ? '#0f766e' : 'var(--amber)',
                                 }}
                               >
                                 {statusLabel}
                               </span>
                             </div>
-                            <div className="mono" style={{ fontSize: 9.5, color: 'var(--muted)' }}>
+                            <div className="mono u-fs-9-5 u-c-muted">
                               Depo {homeSt?.code ?? ru.homeDepotStationId}
                               {ru.status !== 'standby' ? ` · ${curSt?.code ?? ru.currentStationId}` : ''}
                               {ru.rescuesCompleted > 0 ? ` · ${ru.rescuesCompleted}×` : ''}
                             </div>
                           </div>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
+                          <div className="u-row u-gap-5 u-shrink-0">
                             <button
                               type="button"
-                              className="game-btn"
-                              style={{ padding: '4px 7px', fontSize: 9.5 }}
+                              className="game-btn u-p-4-7 u-fs-9-5"
                               title={`Lihat rangkaian & detail ${ru.name} di peta`}
                               onClick={() => {
                                 sfx.horn();
@@ -974,7 +878,7 @@ export function DepotFuelPanel() {
                   </div>
 
                   {eligibleRescueDepots.length > 0 && (
-                    <div style={{ display: 'flex', gap: 6, alignItems: 'center', paddingTop: 4 }}>
+                    <div className="u-row u-gap-6" style={{ paddingTop: 4 }}>
                       <SearchableSelect
                         style={{ flex: 1, minWidth: 0 }}
                         value={selectedRescueDepotId}
@@ -988,8 +892,7 @@ export function DepotFuelPanel() {
                       />
                       <button
                         type="button"
-                        className="game-btn primary"
-                        style={{ flexShrink: 0, fontSize: 10.5, padding: '6px 9px' }}
+                        className="game-btn primary u-shrink-0 u-fs-10-5 u-p-6-9"
                         disabled={!selectedRescueDepotId || game.cash < RESCUE_UNIT_PURCHASE_COST}
                         onClick={() => buyRescueUnit(selectedRescueDepotId)}
                       >
@@ -1025,8 +928,7 @@ export function DepotFuelPanel() {
                       <button
                         key={id}
                         type="button"
-                        className={`game-btn ${depotClassFilter === id ? 'primary' : ''}`}
-                        style={{ padding: '4px 8px', fontSize: 10 }}
+                        className={`game-btn ${depotClassFilter === id ? 'primary' : ''} u-p-4-8 u-fs-10`}
                         onClick={() => setDepotClassFilter(id)}
                       >
                         {label}
@@ -1061,33 +963,22 @@ export function DepotFuelPanel() {
                         className={`ws-master-tile${isSelected ? ' is-selected' : ''}`}
                         aria-pressed={isSelected}
                       >
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                          <strong className="mono" style={{ fontSize: 11, color: 'var(--ink)' }}>
+                        <div className="u-row u-between">
+                          <strong className="mono u-fs-11 u-c-ink">
                             DEPO {st.code}
                           </strong>
                           <span
-                            className="mono"
-                            style={{
-                              fontSize: 8.5,
-                              fontWeight: 700,
-                              color: st.stationClass === 'besar' ? 'var(--cobalt)' : 'var(--muted)',
-                            }}
+                            className="mono u-fs-8-5 u-fw-700"
+                            style={{ color: st.stationClass === 'besar' ? 'var(--cobalt)' : 'var(--muted)' }}
                           >
                             {st.stationClass === 'besar' ? 'BESAR' : 'MNG'}
                           </span>
                         </div>
-                        <div
-                          style={{
-                            fontSize: 9.5,
-                            color: 'var(--muted)',
-                            whiteSpace: 'nowrap',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                          }}
+                        <div className="u-truncate u-fs-9-5 u-c-muted"
                         >
                           {st.name}
                         </div>
-                        <div className="mono" style={{ fontSize: 9, color: 'var(--ink)' }}>
+                        <div className="mono u-fs-9 u-c-ink">
                           {stabledCount} KA · {spareLocosCount} Loko
                         </div>
                       </button>
@@ -1117,18 +1008,17 @@ export function DepotFuelPanel() {
                     );
 
                     return (
-                      <div className="game-card highlight" style={{ gap: 9 }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                      <div className="game-card highlight u-gap-9">
+                        <div className="u-row u-between u-gap-8">
                           <div>
-                            <div style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--ink)' }}>
+                            <div className="u-fs-13-5 u-fw-600 u-c-ink">
                               Depo {activeDepot.name} ({activeDepot.code})
                             </div>
                           </div>
-                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                          <div className="u-flex u-gap-6 u-wrap">
                             <button
                               type="button"
-                              className="game-btn primary"
-                              style={{ padding: '5px 9px', fontSize: 10.5 }}
+                              className="game-btn primary u-p-5-9 u-fs-10-5"
                               onClick={() => {
                                 sfx.click();
                                 openDepo3DView(activeDepot.id);
@@ -1138,8 +1028,7 @@ export function DepotFuelPanel() {
                             </button>
                             <button
                               type="button"
-                              className="game-btn"
-                              style={{ padding: '5px 9px', fontSize: 10.5 }}
+                              className="game-btn u-p-5-9 u-fs-10-5"
                               onClick={() => {
                                 sfx.click();
                                 focusMapLocation(depGeo.lat, depGeo.lng, 2.5);
@@ -1153,19 +1042,11 @@ export function DepotFuelPanel() {
 
                         {/* Platform summary & upgrade */}
                         <div
-                          style={{
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            alignItems: 'center',
-                            gap: 8,
-                            padding: '6px 8px',
-                            borderRadius: 8,
-                            background: 'var(--paper)',
-                            border: '1px solid var(--rule-soft)',
-                          }}
+                          className="u-row u-between u-gap-8 u-p-6-8 u-r-8 u-bg-paper"
+                          style={{ border: '1px solid var(--rule-soft)' }}
                         >
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                            <span style={{ fontSize: 11, fontWeight: 700 }}>
+                          <div className="u-row u-gap-6">
+                            <span className="u-fs-11 u-fw-700">
                               Peron {activeDepot.code}:{' '}
                               <strong className="mono">
                                 {platformOcc.size}/{totalPlatforms}
@@ -1177,54 +1058,44 @@ export function DepotFuelPanel() {
                           {platformUpgradeCost !== null ? (
                             <button
                               type="button"
-                              className="game-btn primary"
-                              style={{ padding: '4px 8px', fontSize: 10 }}
+                              className="game-btn primary u-p-4-8 u-fs-10"
                               disabled={game.cash < platformUpgradeCost}
                               onClick={() => upgradeStationPlatforms(activeDepot.id)}
                             >
                               +1 Peron <PriceTag amount={platformUpgradeCost} size="xs" />
                             </button>
                           ) : (
-                            <span className="mono" style={{ fontSize: 10, color: 'var(--emerald)', fontWeight: 700 }}>
+                            <span className="mono u-fs-10 u-c-emerald u-fw-700">
                               Maksimal
                             </span>
                           )}
                         </div>
 
                         {/* Stabled KA in this Depo */}
-                        <div style={{ display: 'grid', gap: 5 }}>
-                          <div style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--muted)' }}>
+                        <div className="u-grid u-gap-5">
+                          <div className="u-fs-10-5 u-fw-800 u-c-muted">
                             KA SINGGAH DI DEPO ({stabledHere.length})
                           </div>
                           {stabledHere.length === 0 ? (
-                            <div style={{ fontSize: 11, color: 'var(--muted)' }}>
+                            <div className="u-fs-11 u-c-muted">
                               Tidak ada KA singgah di Depo {activeDepot.code}
                             </div>
                           ) : (
                             stabledHere.map((tr) => (
                               <div
+                                className="u-row u-between u-gap-8 u-p-5-8 u-r-8 u-bg-paper"
                                 key={tr.id}
-                                style={{
-                                  display: 'flex',
-                                  justifyContent: 'space-between',
-                                  alignItems: 'center',
-                                  gap: 8,
-                                  padding: '5px 8px',
-                                  borderRadius: 8,
-                                  background: 'var(--paper)',
-                                  border: '1px solid var(--rule-soft)',
-                                }}
+                                style={{ border: '1px solid var(--rule-soft)' }}
                               >
-                                <div style={{ minWidth: 0 }}>
-                                  <strong style={{ fontSize: 11 }}>{formatTrainServiceLabel(game, tr)}</strong>
-                                  <div className="mono" style={{ fontSize: 9.5, color: 'var(--muted)' }}>
+                                <div className="u-min-w-0">
+                                  <strong className="u-fs-11">{formatTrainServiceLabel(game, tr)}</strong>
+                                  <div className="mono u-fs-9-5 u-c-muted">
                                     {tr.status === 'parked' ? 'Parkir' : 'Menunggu jadwal'}
                                   </div>
                                 </div>
                                 <button
                                   type="button"
-                                  className="game-btn"
-                                  style={{ padding: '4px 8px', fontSize: 10, flexShrink: 0 }}
+                                  className="game-btn u-p-4-8 u-fs-10 u-shrink-0"
                                   onClick={() => shuntTrainBetweenDepotAndPlatform(tr.id, 'station_platform')}
                                 >
                                   Langsir ke Peron
@@ -1236,33 +1107,28 @@ export function DepotFuelPanel() {
 
                         {/* Stationed Spare Locomotives & Quick Deploy */}
                         <div
-                          style={{
-                            display: 'grid',
-                            gap: 6,
-                            paddingTop: 6,
-                            borderTop: '1px dashed var(--rule-soft)',
-                          }}
+                          className="u-grid u-gap-6"
+                          style={{ paddingTop: 6, borderTop: '1px dashed var(--rule-soft)' }}
                         >
-                          <div style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--muted)' }}>
+                          <div className="u-fs-10-5 u-fw-800 u-c-muted">
                             LOKOMOTIF CADANGAN DEPO {activeDepot.code}
                           </div>
                           {spareLocosHere.length > 0 ? (
-                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                            <div className="u-flex u-wrap u-gap-5">
                               {spareLocosHere.map(([lid, qty]) => (
                                 <span
                                   key={lid}
-                                  className="badge-tag mono"
-                                  style={{ background: 'var(--cobalt-soft)', color: 'var(--cobalt)' }}
+                                  className="badge-tag mono u-bg-cobalt-soft u-c-cobalt"
                                 >
                                   {LOCO_CATALOG[lid]?.code ?? lid} ×{qty}
                                 </span>
                               ))}
                             </div>
                           ) : (
-                            <div style={{ fontSize: 10.5, color: 'var(--muted)' }}>Belum ada loko cadangan</div>
+                            <div className="u-fs-10-5 u-c-muted">Belum ada loko cadangan</div>
                           )}
 
-                          <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                          <div className="u-row u-gap-6">
                             <SearchableSelect
                               style={{ flex: 1, minWidth: 0 }}
                               value={deployLocoId}
@@ -1278,8 +1144,7 @@ export function DepotFuelPanel() {
                             />
                             <button
                               type="button"
-                              className="game-btn primary"
-                              style={{ padding: '6px 9px', fontSize: 10, flexShrink: 0 }}
+                              className="game-btn primary u-p-6-9 u-fs-10 u-shrink-0"
                               onClick={() => deployLocoToStationDepot(deployLocoId, activeDepot.id)}
                             >
                               Taruh Loko
@@ -1287,12 +1152,12 @@ export function DepotFuelPanel() {
                           </div>
 
                           {repairsHere.length > 0 && (
-                            <div style={{ display: 'grid', gap: 3 }}>
-                              <span style={{ fontSize: 10, fontWeight: 800, color: 'var(--muted)' }}>
+                            <div className="u-grid u-gap-3">
+                              <span className="u-fs-10 u-fw-800 u-c-muted">
                                 SERVIS LOKOMOTIF AKTIF
                               </span>
                               {repairsHere.map((j) => (
-                                <div key={j.id} className="mono" style={{ fontSize: 10, color: 'var(--ink)' }}>
+                                <div key={j.id} className="mono u-fs-10 u-c-ink">
                                   • {LOCO_CATALOG[j.locoSpecId]?.code ?? j.locoSpecId} / sisa{' '}
                                   {Math.max(1, Math.ceil(j.remainingSimSec / 60))} mnt
                                 </div>
@@ -1304,7 +1169,7 @@ export function DepotFuelPanel() {
                     );
                   })()
                 ) : (
-                  <div className="game-card" style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+                  <div className="game-card u-fs-11-5 u-c-muted">
                     Depo tidak ditemukan
                   </div>
                 )}
@@ -1315,8 +1180,8 @@ export function DepotFuelPanel() {
             {/* TAB 3: MASTER-DETAIL BALAI YASA (6 CANONICAL WORKSHOPS) */}
             {tab === 'balai_yasa' && (
               <div className="ws-stack">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                  <div style={{ display: 'flex', gap: 5 }}>
+                <div className="u-row u-between u-gap-6">
+                  <div className="u-flex u-gap-5">
                     {(
                       [
                         ['all', `Semua (${balaiYasaList.length})`],
@@ -1327,8 +1192,7 @@ export function DepotFuelPanel() {
                       <button
                         key={id}
                         type="button"
-                        className={`game-btn ${byFilter === id ? 'primary' : ''}`}
-                        style={{ padding: '4px 9px', fontSize: 10 }}
+                        className={`game-btn ${byFilter === id ? 'primary' : ''} u-p-4-9 u-fs-10`}
                         onClick={() => setByFilter(id)}
                       >
                         {label}
@@ -1356,28 +1220,21 @@ export function DepotFuelPanel() {
                         className={`ws-master-tile${isSelected ? ' is-selected' : ''}${by.unlocked ? ' tone-orange' : ''}`}
                         aria-pressed={isSelected}
                       >
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
-                          <strong style={{ fontSize: 11, color: by.unlocked ? '#b45309' : 'var(--muted)' }}>
+                        <div className="u-row u-between u-gap-4">
+                          <strong className="u-fs-11" style={{ color: by.unlocked ? '#b45309' : 'var(--muted)' }}>
                             {by.code}
                           </strong>
                           <span
-                            className="mono"
-                            style={{
-                              fontSize: 8.5,
-                              fontWeight: 800,
-                              padding: '1px 5px',
-                              borderRadius: 4,
-                              background: by.unlocked ? 'rgba(15,118,110,0.12)' : 'var(--surface-alt)',
-                              color: by.unlocked ? '#0f766e' : 'var(--muted)',
-                            }}
+                            className="mono u-fs-8-5 u-fw-800 u-r-4"
+                            style={{ padding: '1px 5px', background: by.unlocked ? 'rgba(15,118,110,0.12)' : 'var(--surface-alt)', color: by.unlocked ? '#0f766e' : 'var(--muted)' }}
                           >
                             {by.unlocked ? 'AKTIF' : 'KUNCI'}
                           </span>
                         </div>
-                        <div style={{ fontSize: 9.5, color: 'var(--ink)', fontWeight: 600 }}>
+                        <div className="u-fs-9-5 u-c-ink u-fw-600">
                           {by.name.replace('Balai Yasa ', '')}
                         </div>
-                        <div className="mono" style={{ fontSize: 9, color: 'var(--muted)' }}>
+                        <div className="mono u-fs-9 u-c-muted">
                           {by.unlocked ? `PA aktif: ${activeHere}` : <PriceTag amount={by.unlockCost} size="xs" />}
                         </div>
                       </button>
@@ -1403,22 +1260,21 @@ export function DepotFuelPanel() {
                     );
 
                     return (
-                      <div className="game-card highlight" style={{ gap: 9 }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                      <div className="game-card highlight u-gap-9">
+                        <div className="u-row u-between u-gap-8">
                           <div>
-                            <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--ink)' }}>
+                            <div className="u-fs-13 u-fw-800 u-c-ink">
                               {activeBalaiYasa.name}
                             </div>
-                            <div className="mono" style={{ fontSize: 10, color: 'var(--muted)' }}>
+                            <div className="mono u-fs-10 u-c-muted">
                               {activeBalaiYasa.regionLabel} · Cabang {activeBalaiYasa.stationId}
                             </div>
                           </div>
-                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                          <div className="u-flex u-gap-6 u-wrap">
                             {activeBalaiYasa.unlocked && (
                               <button
                                 type="button"
-                                className="game-btn primary"
-                                style={{ padding: '5px 9px', fontSize: 10.5 }}
+                                className="game-btn primary u-p-5-9 u-fs-10-5"
                                 onClick={() => {
                                   sfx.click();
                                   openBalaiYasa3DView(activeBalaiYasa.id);
@@ -1430,8 +1286,7 @@ export function DepotFuelPanel() {
                             {byGeo && (
                               <button
                                 type="button"
-                                className="game-btn"
-                                style={{ padding: '5px 9px', fontSize: 10.5 }}
+                                className="game-btn u-p-5-9 u-fs-10-5"
                                 onClick={() => {
                                   sfx.click();
                                   focusMapLocation(byGeo.lat, byGeo.lng, 2.5);
@@ -1446,11 +1301,10 @@ export function DepotFuelPanel() {
 
                         {activeBalaiYasa.unlocked ? (
                           <>
-                            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                            <div className="u-flex u-gap-6 u-wrap">
                               <button
                                 type="button"
-                                className="fleet-rakit-btn"
-                                style={{ flex: 1 }}
+                                className="fleet-rakit-btn u-flex-1"
                                 onClick={() => {
                                   sfx.click();
                                   openFleetAssembly(activeBalaiYasa.id);
@@ -1460,8 +1314,7 @@ export function DepotFuelPanel() {
                               </button>
                               <button
                                 type="button"
-                                className="game-btn"
-                                style={{ padding: '6px 10px', fontSize: 10.5 }}
+                                className="game-btn u-p-6-10 u-fs-10-5"
                                 disabled={balaiYasaLevel >= 5 || game.cash < balaiYasaUpgradeCost}
                                 onClick={upgradeBalaiYasaSlots}
                               >
@@ -1472,23 +1325,17 @@ export function DepotFuelPanel() {
                             </div>
 
                             <div
-                              style={{
-                                display: 'grid',
-                                gap: 4,
-                                padding: '6px 8px',
-                                borderRadius: 8,
-                                background: 'var(--paper)',
-                                border: '1px solid var(--rule-soft)',
-                              }}
+                              className="u-grid u-gap-4 u-p-6-8 u-r-8 u-bg-paper"
+                              style={{ border: '1px solid var(--rule-soft)' }}
                             >
-                              <div className="mono" style={{ fontSize: 10, fontWeight: 700, color: 'var(--muted)' }}>
+                              <div className="mono u-fs-10 u-fw-700 u-c-muted">
                                 OVERHAUL PA DI SINI ({paHere.length}) · TOTAL BAY {activeBalaiYasaMaint.length}/{balaiYasaSlots}
                               </div>
                               {paHere.length === 0 ? (
-                                <div style={{ fontSize: 10.5, color: 'var(--muted)' }}>Tidak ada antrean PA</div>
+                                <div className="u-fs-10-5 u-c-muted">Tidak ada antrean PA</div>
                               ) : (
                                 paHere.map((tr) => (
-                                  <div key={tr.id} className="mono" style={{ fontSize: 10.5, color: '#b45309' }}>
+                                  <div key={tr.id} className="mono u-fs-10-5 u-c-amber-ink">
                                     • {tr.name} / sisa {Math.max(1, Math.ceil(tr.timerSimSec / 3600))}j sim
                                   </div>
                                 ))
@@ -1498,8 +1345,8 @@ export function DepotFuelPanel() {
                         ) : (
                           <button
                             type="button"
-                            className="game-btn primary"
-                            style={{ padding: '8px 12px', fontSize: 11 }}
+                            className="game-btn primary u-fs-11"
+                            style={{ padding: '8px 12px' }}
                             disabled={!canUnlock}
                             onClick={() => unlockBalaiYasa(activeBalaiYasa.id)}
                           >
@@ -1518,10 +1365,10 @@ export function DepotFuelPanel() {
 
             {/* TAB 4: GUDANG SARANA & BELI SATUAN VISUAL */}
             {tab === 'inventory' && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div className="u-col u-gap-10">
                 <div className="game-card highlight">
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                    <span style={{ fontSize: 12, fontWeight: 800 }}>
+                  <div className="u-row u-between u-gap-8">
+                    <span className="u-fs-12 u-fw-800">
                       GUDANG SARANA ({invCounts.locos} Loko · {invCounts.carriages} Kereta)
                     </span>
                     <button
@@ -1539,37 +1386,30 @@ export function DepotFuelPanel() {
 
                 {storedLocos.length > 0 && (
                   <div className="game-card">
-                    <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--muted)' }}>
+                    <div className="u-fs-11 u-fw-800 u-c-muted">
                       LOKOMOTIF DI GUDANG ({invCounts.locos})
                     </div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <div className="u-col u-gap-6">
                       {storedLocos.map(([specId, qty]) => {
                         const spec = LOCO_CATALOG[specId];
                         if (!spec) return null;
                         return (
                           <div
+                            className="u-row u-gap-10 u-p-7-9 u-bg-paper u-r-8"
                             key={specId}
-                            style={{
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: 10,
-                              padding: '7px 9px',
-                              background: 'var(--paper)',
-                              border: '1px solid var(--rule-soft)',
-                              borderRadius: 8,
-                            }}
+                            style={{ border: '1px solid var(--rule-soft)' }}
                           >
                             <div className="catalog-unit-thumb">
                               <RealTrainUnitSvg kind="loco" specId={specId} livery="modern" view="side-card" hideBadge />
                             </div>
-                            <div style={{ flex: 1 }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                                <strong style={{ fontSize: 12 }}>{spec.code}</strong>
-                                <span className="badge-tag mono" style={{ background: 'var(--emerald)', color: '#fff' }}>
+                            <div className="u-flex-1">
+                              <div className="u-row u-gap-6">
+                                <strong className="u-fs-12">{spec.code}</strong>
+                                <span className="badge-tag mono u-bg-emerald u-c-white">
                                   ×{qty}
                                 </span>
                               </div>
-                              <div style={{ fontSize: 10, color: 'var(--muted)' }}>
+                              <div className="u-fs-10 u-c-muted">
                                 {spec.maxSpeedKmh} km/j · {spec.fuelTankCapacityL.toLocaleString('id-ID')} L
                               </div>
                             </div>
@@ -1582,40 +1422,33 @@ export function DepotFuelPanel() {
 
                 {storedCarriages.length > 0 && (
                   <div className="game-card">
-                    <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--muted)' }}>
+                    <div className="u-fs-11 u-fw-800 u-c-muted">
                       KERETA DI GUDANG ({invCounts.carriages})
                     </div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+                    <div className="u-col u-gap-7">
                       {storedCarriages.map(([specId, qty]) => {
                         const spec = CARRIAGE_CATALOG[specId];
                         if (!spec) return null;
                         const targetId = targetTrainBySpec[specId] || trains[0]?.id || '';
                         return (
                           <div
+                            className="u-col u-gap-6 u-p-7-9 u-bg-paper u-r-8"
                             key={specId}
-                            style={{
-                              display: 'flex',
-                              flexDirection: 'column',
-                              gap: 6,
-                              padding: '7px 9px',
-                              background: 'var(--paper)',
-                              border: '1px solid var(--rule-soft)',
-                              borderRadius: 8,
-                            }}
+                            style={{ border: '1px solid var(--rule-soft)' }}
                           >
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                            <div className="u-row u-gap-10">
                               <div className="catalog-unit-thumb">
                                 <RealTrainUnitSvg kind="coach" specId={specId} livery="modern" view="side-card" hideBadge />
                               </div>
-                              <div style={{ flex: 1 }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                              <div className="u-flex-1">
+                                <div className="u-row u-gap-6">
                                   <DataChips items={[spec.code]} />
-                                  <strong style={{ fontSize: 11.5 }}>{spec.name}</strong>
-                                  <span className="badge-tag mono" style={{ background: 'var(--emerald)', color: '#fff' }}>
+                                  <strong className="u-fs-11-5">{spec.name}</strong>
+                                  <span className="badge-tag mono u-bg-emerald u-c-white">
                                     ×{qty}
                                   </span>
                                 </div>
-                                <div style={{ fontSize: 10, color: 'var(--muted)' }}>
+                                <div className="u-fs-10 u-c-muted">
                                   {spec.seats > 0
                                     ? `${spec.seats} kursi`
                                     : spec.role === 'dining_power'
@@ -1629,7 +1462,7 @@ export function DepotFuelPanel() {
                             </div>
 
                             {trains.length > 0 && (
-                              <div style={{ display: 'flex', gap: 6 }}>
+                              <div className="u-flex u-gap-6">
                                 <SearchableSelect
                                   style={{ flex: 1 }}
                                   value={targetId}
@@ -1645,8 +1478,7 @@ export function DepotFuelPanel() {
                                 />
                                 <button
                                   type="button"
-                                  className="game-btn success"
-                                  style={{ padding: '5px 10px', fontSize: 10.5, flexShrink: 0 }}
+                                  className="game-btn success u-p-5-10 u-fs-10-5 u-shrink-0"
                                   disabled={!targetId}
                                   onClick={() => attachCarriageFromInventory(targetId, specId)}
                                 >

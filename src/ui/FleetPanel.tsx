@@ -674,15 +674,9 @@ export function FleetPanel() {
                   />
                   {fleetSearch && (
                     <button
+                      className="u-border-none u-bg-none u-pointer u-p-2 u-c-muted"
                       type="button"
                       onClick={() => setFleetSearch('')}
-                      style={{
-                        border: 'none',
-                        background: 'transparent',
-                        cursor: 'pointer',
-                        padding: 2,
-                        color: 'var(--muted)',
-                      }}
                     >
                       <X size={11} />
                     </button>
@@ -726,8 +720,7 @@ export function FleetPanel() {
                       <button
                         key={id}
                         type="button"
-                        className={`game-btn ${fleetFilter === id ? 'primary' : ''}`}
-                        style={{ padding: '4px 7px', fontSize: 9.5 }}
+                        className={`game-btn ${fleetFilter === id ? 'primary' : ''} u-p-4-7 u-fs-9-5`}
                         onClick={() => {
                           sfx.click();
                           setFleetFilter(id);
@@ -765,7 +758,7 @@ export function FleetPanel() {
 
               {trains.length === 0 && rescueUnits.length === 0 ? (
                 <div className="game-card">
-                  <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+                  <div className="u-fs-11-5 u-c-muted">
                     Belum ada armada / klik <strong>+ Rakit</strong> di atas.
                   </div>
                 </div>
@@ -822,7 +815,7 @@ export function FleetPanel() {
                   if (filteredTrains.length === 0 && filteredRescueUnits.length === 0) {
                     return (
                       <div className="game-card">
-                        <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+                        <div className="u-fs-11-5 u-c-muted">
                           Tidak ada hasil
                         </div>
                       </div>
@@ -833,7 +826,7 @@ export function FleetPanel() {
                     <>
                       {trains.length === 0 && fleetFilter !== 'rescue' && (
                         <div className="game-card">
-                          <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+                          <div className="u-fs-11-5 u-c-muted">
                             Belum ada rangkaian komersial / klik <strong>+ Rakit</strong> di atas.
                           </div>
                         </div>
@@ -978,19 +971,18 @@ export function FleetPanel() {
                           setExpandedMode('menu');
                         }}
                       >
-                        <strong className="fleet-card-name" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+                        <strong className="fleet-card-name u-iflex u-items-center u-gap-5 u-wrap">
                           {trainIsFreight && (
                             <span
-                              className="badge-tag mono"
-                              style={{ background: '#b45309', color: '#fff', fontSize: 8, padding: '1px 4px' }}
+                              className="badge-tag mono u-bg-amber-ink u-c-white u-fs-8 u-p-1-4"
                             >
                               BARANG · {m.cargoCapacityTons}t
                             </span>
                           )}
                           {t.secondaryLocoSpecId && (
                             <span
-                              className="badge-tag mono"
-                              style={{ background: '#334155', color: '#fde68a', fontSize: 8, padding: '1px 4px' }}
+                              className="badge-tag mono u-fs-8 u-p-1-4"
+                              style={{ background: '#334155', color: '#fde68a' }}
                             >
                               2× LOKO
                             </span>
@@ -1037,10 +1029,10 @@ export function FleetPanel() {
                             <>
                           <FleetMaintenanceDetail game={game} train={t} />
                           {/* Rename & Detailed Specs */}
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          <div className="u-row u-between u-gap-6 u-wrap">
                             {editingTrainId === t.id ? (
                               <form
-                                style={{ display: 'flex', gap: 4, alignItems: 'center', flex: 1 }}
+                                className="u-row u-gap-4 u-flex-1"
                                 onSubmit={(e) => {
                                   e.preventDefault();
                                   renameTrainset(t.id, editTrainName);
@@ -1048,8 +1040,7 @@ export function FleetPanel() {
                                 }}
                               >
                                 <input
-                                  className="game-input"
-                                  style={{ padding: '4px 7px', fontSize: 11.5 }}
+                                  className="game-input u-p-4-7 u-fs-11-5"
                                   value={editTrainName}
                                   maxLength={42}
                                   autoFocus
@@ -1057,28 +1048,25 @@ export function FleetPanel() {
                                 />
                                 <button
                                   type="submit"
-                                  className="game-btn primary"
-                                  style={{ padding: '4px 7px' }}
+                                  className="game-btn primary u-p-4-7"
                                   title="Simpan nama"
                                 >
                                   <Check size={12} />
                                 </button>
                                 <button
                                   type="button"
-                                  className="game-btn"
-                                  style={{ padding: '4px 6px' }}
+                                  className="game-btn u-p-4-6"
                                   onClick={() => setEditingTrainId(null)}
                                 >
                                   <X size={12} />
                                 </button>
                               </form>
                             ) : (
-                              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                              <div className="u-row u-gap-6 u-wrap">
                                 {isTrainOnLine && (
                                   <button
                                     type="button"
-                                    className="game-btn"
-                                    style={{ padding: '5px 11px', fontSize: 10.5 }}
+                                    className="game-btn u-p-5-11 u-fs-10-5"
                                     title="Pantau posisi di peta"
                                     onClick={() => {
                                       sfx.click();
@@ -1092,8 +1080,7 @@ export function FleetPanel() {
                                 )}
                                 <button
                                   type="button"
-                                  className="game-btn"
-                                  style={{ padding: '5px 11px', fontSize: 10.5 }}
+                                  className="game-btn u-p-5-11 u-fs-10-5"
                                   title="Ubah nama rangkaian"
                                   onClick={() => {
                                     sfx.click();
@@ -1105,8 +1092,7 @@ export function FleetPanel() {
                                 </button>
                                 <button
                                   type="button"
-                                  className="game-btn"
-                                  style={{ padding: '5px 11px', fontSize: 10.5 }}
+                                  className="game-btn u-p-5-11 u-fs-10-5"
                                   title="Buat atau pasang livery"
                                   onClick={() => {
                                     sfx.click();
@@ -1117,8 +1103,7 @@ export function FleetPanel() {
                                 </button>
                                 <button
                                   type="button"
-                                  className={`game-btn${dupTargetId === t.id ? ' primary' : ''}`}
-                                  style={{ padding: '5px 11px', fontSize: 10.5 }}
+                                  className={`game-btn${dupTargetId === t.id ? ' primary' : ''} u-p-5-11 u-fs-10-5`}
                                   aria-expanded={dupTargetId === t.id}
                                   title="Duplikat susunan rangkaian & livery ini"
                                   onClick={() => {
@@ -1150,39 +1135,23 @@ export function FleetPanel() {
                             const dupCanAfford = game.cash >= dupCostInfo.cashCost;
                             return (
                               <div
-                                style={{
-                                  display: 'flex',
-                                  justifyContent: 'space-between',
-                                  alignItems: 'center',
-                                  gap: 8,
-                                  flexWrap: 'wrap',
-                                  padding: '7px 9px',
-                                  background: 'var(--surface-alt)',
-                                  border: '1px solid var(--cobalt)',
-                                  borderRadius: 8,
-                                }}
+                                className="u-row u-between u-gap-8 u-wrap u-p-7-9 u-bg-surface-alt u-r-8"
+                                style={{ border: '1px solid var(--cobalt)' }}
                               >
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                                  <span style={{ fontSize: 10, fontWeight: 800, color: 'var(--ink)' }}>
+                                <div className="u-row u-gap-6 u-wrap">
+                                  <span className="u-fs-10 u-fw-800 u-c-ink">
                                     Duplikat {t.code}
                                   </span>
                                   <div
-                                    style={{
-                                      display: 'inline-flex',
-                                      alignItems: 'center',
-                                      gap: 2,
-                                      background: 'var(--surface)',
-                                      border: '1px solid var(--rule)',
-                                      borderRadius: 6,
-                                      padding: 2,
-                                    }}
+                                    className="u-iflex u-items-center u-gap-2 u-bg-surface u-p-2"
+                                    style={{ border: '1px solid var(--rule)', borderRadius: 6 }}
                                     role="group"
                                     aria-label="Jumlah duplikat"
                                   >
                                     <button
                                       type="button"
-                                      className="game-btn"
-                                      style={{ padding: '2px 5px', minHeight: 22 }}
+                                      className="game-btn u-p-2-5"
+                                      style={{ minHeight: 22 }}
                                       aria-label="Kurangi jumlah duplikat"
                                       disabled={dupQty <= 1}
                                       onClick={() => {
@@ -1192,13 +1161,13 @@ export function FleetPanel() {
                                     >
                                       <Minus size={10} />
                                     </button>
-                                    <span className="mono" style={{ minWidth: 24, textAlign: 'center', fontSize: 10.5, fontWeight: 800 }}>
+                                    <span className="mono u-text-center u-fs-10-5 u-fw-800" style={{ minWidth: 24 }}>
                                       {dupQty}×
                                     </span>
                                     <button
                                       type="button"
-                                      className="game-btn"
-                                      style={{ padding: '2px 5px', minHeight: 22 }}
+                                      className="game-btn u-p-2-5"
+                                      style={{ minHeight: 22 }}
                                       aria-label="Tambah jumlah duplikat"
                                       disabled={dupQty >= 10}
                                       onClick={() => {
@@ -1216,11 +1185,10 @@ export function FleetPanel() {
                                     size="xs"
                                   />
                                 </div>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                                <div className="u-row u-gap-4">
                                   <button
                                     type="button"
-                                    className="game-btn primary"
-                                    style={{ padding: '4px 9px', fontSize: 10 }}
+                                    className="game-btn primary u-p-4-9 u-fs-10"
                                     disabled={dupHasLocked || !dupCanAfford}
                                     onClick={() => {
                                       const created = duplicateTrainset(t.id, dupQty);
@@ -1239,8 +1207,7 @@ export function FleetPanel() {
                                   </button>
                                   <button
                                     type="button"
-                                    className="game-btn"
-                                    style={{ padding: '4px 6px' }}
+                                    className="game-btn u-p-4-6"
                                     aria-label="Tutup duplikat"
                                     onClick={() => setDupTargetId(null)}
                                   >
@@ -1287,14 +1254,17 @@ export function FleetPanel() {
                             </div>
 
                             {!m.isValid && (
-                              <div style={{ fontSize: 10, color: 'var(--vermilion)', fontWeight: 700 }}>
+                              <div className="u-fs-10 u-c-vermilion u-fw-700">
                                 {m.warnings[0] ?? 'Susunan rangkaian belum memenuhi syarat operasi.'}
                               </div>
                             )}
 
                             {storedCarriageEntries.length > 0 && (
-                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, alignItems: 'center', paddingTop: 4, borderTop: '1px dashed var(--rule-soft)' }}>
-                                <span style={{ fontSize: 9.5, fontWeight: 800, color: 'var(--emerald)' }}>
+                              <div
+                                className="u-row u-wrap u-gap-4"
+                                style={{ paddingTop: 4, borderTop: '1px dashed var(--rule-soft)' }}
+                              >
+                                <span className="u-fs-9-5 u-fw-800 u-c-emerald">
                                   + Sambung dari Gudang:
                                 </span>
                                 {storedCarriageEntries
@@ -1309,8 +1279,7 @@ export function FleetPanel() {
                                     <button
                                       key={specId}
                                       type="button"
-                                      className="game-btn success"
-                                      style={{ padding: '2px 6px', fontSize: 9.5 }}
+                                      className="game-btn success u-p-2-6 u-fs-9-5"
                                       disabled={!canFit}
                                       title={
                                         canFit
@@ -1327,8 +1296,11 @@ export function FleetPanel() {
                             )}
 
                             {storedLocoEntries.length > 0 && (
-                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, alignItems: 'center', paddingTop: 4, borderTop: '1px dashed var(--rule-soft)' }}>
-                                <span style={{ fontSize: 9.5, fontWeight: 800, color: 'var(--cobalt)' }}>
+                              <div
+                                className="u-row u-wrap u-gap-4"
+                                style={{ paddingTop: 4, borderTop: '1px dashed var(--rule-soft)' }}
+                              >
+                                <span className="u-fs-9-5 u-fw-800 u-c-cobalt">
                                   Tukar Loko:
                                 </span>
                                 {storedLocoEntries.map(([lSpecId, qty]) => {
@@ -1341,8 +1313,7 @@ export function FleetPanel() {
                                     <button
                                       key={lSpecId}
                                       type="button"
-                                      className="game-btn"
-                                      style={{ padding: '2px 6px', fontSize: 9.5 }}
+                                      className="game-btn u-p-2-6 u-fs-9-5"
                                       disabled={!canPull}
                                       onClick={() => swapTrainsetLocoFromInventory(t.id, lSpecId)}
                                     >
@@ -1404,7 +1375,7 @@ export function FleetPanel() {
                                 <>
                                   <div className={isTutAssignTarget && !evalDraft.hasChanges ? 'tutorial-red-box' : undefined} style={{ padding: isTutAssignTarget && !evalDraft.hasChanges ? 5 : 0 }}>
                                     {isTutAssignTarget && !evalDraft.hasChanges && (
-                                      <span className="tutorial-red-tag" style={{ marginBottom: 4 }}>1. Pilih Relasi Dinas</span>
+                                      <span className="tutorial-red-tag u-mb-4">1. Pilih Relasi Dinas</span>
                                     )}
                                     <div className="fleet-assign-toolbar">
                                       <div className="fleet-assign-toolbar-meta">
@@ -1536,8 +1507,8 @@ export function FleetPanel() {
                                                         <div className="fleet-assign-route-badges">
                                                           {routeIsCommuter && (
                                                             <span
-                                                              className="fleet-assign-tag"
-                                                              style={{ background: 'rgba(2, 132, 199, 0.14)', color: '#0369a1' }}
+                                                              className="fleet-assign-tag u-c-sky-ink"
+                                                              style={{ background: 'rgba(2, 132, 199, 0.14)' }}
                                                             >
                                                               KRL
                                                             </span>
@@ -1581,12 +1552,12 @@ export function FleetPanel() {
                                                   </td>
                                                   <td className="col-hide-sm fleet-assign-num-cell mono">
                                                     <span
+                                                      className="u-fw-800"
                                                       style={{
                                                         color:
-                                                          assignedCount >= routeReqCount
-                                                            ? 'var(--emerald)'
-                                                            : 'var(--amber)',
-                                                        fontWeight: 800,
+                                                            assignedCount >= routeReqCount
+                                                              ? 'var(--emerald)'
+                                                              : 'var(--amber)',
                                                       }}
                                                       title={`Terisi ${assignedCount} dari ${routeReqCount} rangkaian yang dibutuhkan`}
                                                     >
@@ -1659,17 +1630,12 @@ export function FleetPanel() {
                                   </div>
 
                                   {isActiveOnLine && (
-                                    <div
-                                      style={{
-                                        display: 'flex',
-                                        justifyContent: 'flex-end',
-                                        marginTop: 6,
-                                      }}
+                                    <div className="u-flex u-justify-end u-mt-6"
                                     >
                                       <button
                                         type="button"
-                                        className="game-btn"
-                                        style={{ padding: '3px 7px', fontSize: 9, color: 'var(--cobalt)', borderColor: 'var(--cobalt)' }}
+                                        className="game-btn u-p-3-7 u-fs-9 u-c-cobalt"
+                                        style={{ borderColor: 'var(--cobalt)' }}
                                         onClick={() => {
                                           sfx.click();
                                           setSelectedTrainId(t.id);
@@ -1685,25 +1651,15 @@ export function FleetPanel() {
                                   {/* Active Pending Scheduled Transition Banner */}
                                   {t.pendingTransition && (
                                     <div
-                                      style={{
-                                        marginTop: 6,
-                                        padding: '7px 8px',
-                                        background: 'var(--amber-soft)',
-                                        border: '1.5px solid var(--amber)',
-                                        display: 'flex',
-                                        justifyContent: 'space-between',
-                                        alignItems: 'center',
-                                        gap: 6,
-                                        flexWrap: 'wrap',
-                                      }}
+                                      className="u-row u-mt-6 u-bg-amber-soft u-between u-gap-6 u-wrap"
+                                      style={{ padding: '7px 8px', border: '1.5px solid var(--amber)' }}
                                     >
-                                      <div style={{ fontSize: 10, fontWeight: 800, color: '#9a5b00', flex: 1 }}>
+                                      <div className="u-fs-10 u-fw-800 u-flex-1" style={{ color: '#9a5b00' }}>
                                         {t.pendingTransition.summary}
                                       </div>
                                       <button
                                         type="button"
-                                        className="game-btn"
-                                        style={{ padding: '3px 8px', fontSize: 9.5 }}
+                                        className="game-btn u-p-3-8 u-fs-9-5"
                                         onClick={() => cancelPendingTransition(t.id)}
                                       >
                                         Batalkan
@@ -1763,26 +1719,18 @@ export function FleetPanel() {
                                         </div>
                                       </div>
                                       <div
+                                        className="u-row u-between u-wrap u-gap-6 u-p-5-8 u-fs-10 u-fw-700 u-c-ink"
                                         style={{
-                                          display: 'flex',
-                                          justifyContent: 'space-between',
-                                          alignItems: 'center',
-                                          flexWrap: 'wrap',
-                                          gap: 6,
-                                          padding: '5px 8px',
                                           borderRadius: 7,
-                                          fontSize: 10,
-                                          fontWeight: 700,
                                           background:
-                                            slotCoverage.uncoveredSlotIds.length === 0
-                                              ? 'rgba(16, 185, 129, 0.12)'
-                                              : 'rgba(245, 158, 11, 0.12)',
+                                              slotCoverage.uncoveredSlotIds.length === 0
+                                                ? 'rgba(16, 185, 129, 0.12)'
+                                                : 'rgba(245, 158, 11, 0.12)',
                                           border: `1px solid ${
-                                            slotCoverage.uncoveredSlotIds.length === 0
-                                              ? 'rgba(16, 185, 129, 0.35)'
-                                              : 'rgba(245, 158, 11, 0.38)'
-                                          }`,
-                                          color: 'var(--ink)',
+                                        slotCoverage.uncoveredSlotIds.length === 0
+                                          ? 'rgba(16, 185, 129, 0.35)'
+                                          : 'rgba(245, 158, 11, 0.38)'
+                                      }`,
                                         }}
                                       >
                                         <span className="mono">
@@ -1790,12 +1738,12 @@ export function FleetPanel() {
                                           {trainsAfterAssign}/{slotCoverage.requiredTrainsets} rangkaian
                                         </span>
                                         <span
+                                          className="u-fw-800"
                                           style={{
-                                            fontWeight: 800,
                                             color:
-                                              slotCoverage.uncoveredSlotIds.length === 0
-                                                ? 'var(--emerald)'
-                                                : '#b45309',
+                                                slotCoverage.uncoveredSlotIds.length === 0
+                                                  ? 'var(--emerald)'
+                                                  : '#b45309',
                                           }}
                                         >
                                           {slotCoverage.uncoveredSlotIds.length === 0
@@ -1856,35 +1804,19 @@ export function FleetPanel() {
                                   {/* Approval Bar before applying Route / Slot changes */}
                                   {evalDraft.hasChanges && (
                                     <div
-                                      style={{
-                                        marginTop: 7,
-                                        padding: '6px 8px',
-                                        background: 'var(--cobalt-soft)',
-                                        border: '1.5px solid var(--cobalt)',
-                                        display: 'flex',
-                                        justifyContent: 'space-between',
-                                        alignItems: 'center',
-                                        gap: 6,
-                                        flexWrap: 'wrap',
-                                      }}
+                                      className="u-row u-p-6-8 u-bg-cobalt-soft u-between u-gap-6 u-wrap"
+                                      style={{ marginTop: 7, border: '1.5px solid var(--cobalt)' }}
                                     >
                                       <span
-                                        className="mono"
-                                        style={{
-                                          fontSize: 10,
-                                          fontWeight: 800,
-                                          color: evalDraft.needsPinSelection ? 'var(--vermilion)' : 'var(--cobalt)',
-                                          flex: 1,
-                                          minWidth: 110,
-                                        }}
+                                        className="mono u-fs-10 u-fw-800 u-flex-1"
+                                        style={{ color: evalDraft.needsPinSelection ? 'var(--vermilion)' : 'var(--cobalt)', minWidth: 110 }}
                                       >
                                         {evalDraft.summaryLabel}
                                       </span>
-                                      <div style={{ display: 'flex', gap: 5 }}>
+                                      <div className="u-flex u-gap-5">
                                         <button
                                           type="button"
-                                          className="game-btn"
-                                          style={{ padding: '4px 8px', fontSize: 9.5 }}
+                                          className="game-btn u-p-4-8 u-fs-9-5"
                                           onClick={() => {
                                             sfx.click();
                                             setAssignDraft(null);
@@ -1956,7 +1888,7 @@ export function FleetPanel() {
 
                                       <div className="fleet-idle-body">
                                       {/* Active Roster Chips */}
-                                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                                      <div className="u-flex u-wrap u-gap-4">
                                         {rosteredIds.map((rid) => {
                                           const rr = game.routes[rid];
                                           if (!rr) return null;
@@ -1964,15 +1896,8 @@ export function FleetPanel() {
                                           return (
                                             <span
                                               key={rid}
-                                              className="badge-tag"
-                                              style={{
-                                                background: isNowActive ? 'var(--cobalt)' : '#ffffff',
-                                                color: isNowActive ? '#ffffff' : 'var(--ink)',
-                                                border: `1px solid ${isNowActive ? 'var(--cobalt)' : 'var(--rule)'}`,
-                                                fontSize: 9.5,
-                                                gap: 4,
-                                                padding: '2px 6px',
-                                              }}
+                                              className="badge-tag u-fs-9-5 u-gap-4 u-p-2-6"
+                                              style={{ background: isNowActive ? 'var(--cobalt)' : '#ffffff', color: isNowActive ? '#ffffff' : 'var(--ink)', border: `1px solid ${isNowActive ? 'var(--cobalt)' : 'var(--rule)'}` }}
                                             >
                                               <span>
                                                 {isNowActive ? '▶ ' : ''}
@@ -1980,17 +1905,10 @@ export function FleetPanel() {
                                               </span>
                                               {rosteredIds.length > 1 && (
                                                 <button
+                                                  className="u-iflex u-border-none u-bg-none u-pointer u-items-center"
                                                   type="button"
                                                   title={`Lepas ${rr.name} dari rotasi dinas`}
-                                                  style={{
-                                                    border: 'none',
-                                                    background: 'transparent',
-                                                    color: isNowActive ? '#fde68a' : 'var(--vermilion)',
-                                                    cursor: 'pointer',
-                                                    padding: 0,
-                                                    display: 'inline-flex',
-                                                    alignItems: 'center',
-                                                  }}
+                                                  style={{ color: isNowActive ? '#fde68a' : 'var(--vermilion)', padding: 0 }}
                                                   onClick={() => removeRouteFromTrainsetRoster(t.id, rid)}
                                                 >
                                                   <X size={10} />
@@ -2002,11 +1920,11 @@ export function FleetPanel() {
                                       </div>
 
                                       {otherRoutes.length === 0 ? (
-                                        <div style={{ fontSize: 9.5, color: 'var(--muted)' }}>
+                                        <div className="u-fs-9-5 u-c-muted">
                                           Belum ada relasi terhubung di {Array.from(anchorIds).map((id) => game.stations[id]?.code ?? id).join(' · ')}
                                         </div>
                                       ) : (
-                                          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                                          <div className="u-col u-gap-4">
                                             {evaluated.map(({ route: r, check }) => {
                                               const isPickingIdle =
                                                 idleSlotPickTarget?.trainId === t.id &&
@@ -2079,13 +1997,12 @@ export function FleetPanel() {
                           {expandedMode === 'detail' && (
                             <>
                           <TrainDiningSummaryStrip game={game} train={t} />
-                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                          <div className="u-flex u-gap-6 u-wrap">
                             {confirmDisbandId === t.id ? (
-                              <div style={{ display: 'flex', gap: 4 }}>
+                              <div className="u-flex u-gap-4">
                                 <button
                                   type="button"
-                                  className="game-btn danger"
-                                  style={{ padding: '6px 9px', fontSize: 10 }}
+                                  className="game-btn danger u-p-6-9 u-fs-10"
                                   onClick={() => {
                                     disbandTrainsetToInventory(t.id);
                                     setConfirmDisbandId(null);
@@ -2095,8 +2012,7 @@ export function FleetPanel() {
                                 </button>
                                 <button
                                   type="button"
-                                  className="game-btn"
-                                  style={{ padding: '6px 8px', fontSize: 10 }}
+                                  className="game-btn u-p-6-8 u-fs-10"
                                   onClick={() => setConfirmDisbandId(null)}
                                 >
                                   Batal
@@ -2105,8 +2021,7 @@ export function FleetPanel() {
                             ) : (
                               <button
                                 type="button"
-                                className="game-btn"
-                                style={{ padding: '6px 9px', fontSize: 10.5 }}
+                                className="game-btn u-p-6-9 u-fs-10-5"
                                 title="Bongkar rangkaian dan simpan lokomotif + semua gerbong ke Inventory Depo"
                                 onClick={() => {
                                   sfx.click();
@@ -2159,10 +2074,10 @@ export function FleetPanel() {
                                 setExpandedMode('menu');
                               }}
                             >
-                              <strong className="fleet-card-name" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+                              <strong className="fleet-card-name u-iflex u-items-center u-gap-5 u-wrap">
                                 <span
-                                  className="badge-tag mono"
-                                  style={{ background: '#d97706', color: '#fff', fontSize: 8, padding: '1px 5px' }}
+                                  className="badge-tag mono u-bg-amber-strong u-c-white u-fs-8"
+                                  style={{ padding: '1px 5px' }}
                                 >
                                   EVAKUASI · {ru.code}
                                 </span>
@@ -2180,7 +2095,7 @@ export function FleetPanel() {
                             </button>
 
                             {isExpanded && (
-                              <div className="fleet-card-body" style={{ display: 'grid', gap: 8, paddingTop: 8 }}>
+                              <div className="fleet-card-body u-grid u-gap-8" style={{ paddingTop: 8 }}>
                                 <div className="consist-strip" style={{ overflowX: 'auto' }}>
                                   {consist.carriageSpecIds.map((cid, idx) => {
                                     const rSpec = MAINTENANCE_RESCUE_CATALOG[cid];
@@ -2206,17 +2121,16 @@ export function FleetPanel() {
                                     view="consist"
                                   />
                                 </div>
-                                <div className="mono" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, fontSize: 10, color: 'var(--muted)' }}>
+                                <div className="mono u-flex u-wrap u-gap-8 u-fs-10 u-c-muted">
                                   <span>{LOCO_CATALOG[consist.locoSpecId]?.code ?? consist.locoSpecId} + {consist.carriageSpecIds.length} Sarana</span>
                                   <span>· {consist.totalLengthM} m</span>
                                   <span>· Kondisi {Math.round(consist.condition)}%</span>
                                   <span>· {ru.rescuesCompleted}× evakuasi</span>
                                 </div>
-                                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                                <div className="u-flex u-gap-6 u-wrap">
                                   <button
                                     type="button"
-                                    className="game-btn primary"
-                                    style={{ padding: '5px 10px', fontSize: 10.5 }}
+                                    className="game-btn primary u-p-5-10 u-fs-10-5"
                                     onClick={() => {
                                       sfx.horn();
                                       const geo = getRescueUnitGeoPosition(game, ru);
@@ -2240,22 +2154,22 @@ export function FleetPanel() {
               )}
             </div>
           ) : tab === 'inventory' ? (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div className="u-col" style={{ gap: 12 }}>
               <div className="game-card highlight">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 800 }}>
+                <div className="u-row u-between u-gap-8">
+                  <div className="u-row u-gap-6 u-fs-12 u-fw-800">
                     <Package size={15} color="var(--cobalt)" />
                     <span>GUDANG SARANA DEPO</span>
                   </div>
-                  <span className="badge-tag mono" style={{ background: 'var(--cobalt)', color: '#fff' }}>
+                  <span className="badge-tag mono u-bg-cobalt u-c-white">
                     {invCounts.locos} Loko • {invCounts.carriages} Gerbong
                   </span>
                 </div>
                 {invCounts.total > 0 && (
                   <button
                     type="button"
-                    className="game-btn primary"
-                    style={{ alignSelf: 'flex-start', padding: '7px 12px', fontSize: 11 }}
+                    className="game-btn primary u-p-7-12 u-fs-11"
+                    style={{ alignSelf: 'flex-start' }}
                     onClick={() => {
                       sfx.click();
                       if (storedLocoEntries[0]) setLocoId(storedLocoEntries[0][0]);
@@ -2285,15 +2199,15 @@ export function FleetPanel() {
                 if (parkedUnassigned.length === 0) return null;
                 return (
                   <div className="game-card">
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                      <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--cobalt)' }}>
+                    <div className="u-row u-between u-gap-8">
+                      <div className="u-fs-11 u-fw-800 u-c-cobalt">
                         RANGKAIAN UTUH PARKIR DI DEPO ({parkedUnassigned.length})
                       </div>
-                      <span style={{ fontSize: 10, color: 'var(--muted)' }}>
+                      <span className="u-fs-10 u-c-muted">
                         Siap ditugaskan ulang atau dibongkar ke stok satuan
                       </span>
                     </div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <div className="u-col u-gap-6">
                       {parkedUnassigned.map((tr) => {
                         const lSpec = LOCO_CATALOG[tr.locoSpecId];
                         const isKrl = isElectricEmuTrain(tr);
@@ -2304,34 +2218,28 @@ export function FleetPanel() {
                           : tr.carriageSpecIds.length;
                         return (
                           <div
+                            className="u-row u-between u-gap-8 u-p-7-10 u-bg-paper u-wrap"
                             key={tr.id}
-                            style={{
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'space-between',
-                              gap: 8,
-                              padding: '7px 10px',
-                              background: 'var(--paper)',
-                              border: '1px solid var(--rule-soft)',
-                              flexWrap: 'wrap',
-                            }}
+                            style={{ border: '1px solid var(--rule-soft)' }}
                           >
-                            <div style={{ minWidth: 0, flex: 1 }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                                <strong style={{ fontSize: 12 }}>{tr.name}</strong>
-                                <span className="badge-tag mono" style={{ background: isKrl ? '#0369a1' : 'var(--ink)', color: '#fff' }}>
+                            <div className="u-min-w-0 u-flex-1">
+                              <div className="u-row u-gap-6 u-wrap">
+                                <strong className="u-fs-12">{tr.name}</strong>
+                                <span
+                                  className="badge-tag mono u-c-white"
+                                  style={{ background: isKrl ? '#0369a1' : 'var(--ink)' }}
+                                >
                                   {isKrl ? `KRL SF${unitTotal}` : `${lSpec?.code ?? tr.locoSpecId} + ${unitTotal}K`}
                                 </span>
-                                <span className="mono" style={{ fontSize: 10, color: 'var(--muted)' }}>
+                                <span className="mono u-fs-10 u-c-muted">
                                   Depo {depCode}
                                 </span>
                               </div>
                             </div>
-                            <div style={{ display: 'flex', gap: 5, flexShrink: 0 }}>
+                            <div className="u-flex u-gap-5 u-shrink-0">
                               <button
                                 type="button"
-                                className="game-btn primary"
-                                style={{ padding: '4px 9px', fontSize: 10 }}
+                                className="game-btn primary u-p-4-9 u-fs-10"
                                 onClick={() => {
                                   sfx.click();
                                   setFleetFilter('all');
@@ -2344,8 +2252,7 @@ export function FleetPanel() {
                               </button>
                               <button
                                 type="button"
-                                className="game-btn"
-                                style={{ padding: '4px 8px', fontSize: 10 }}
+                                className="game-btn u-p-4-8 u-fs-10"
                                 title="Bongkar rangkaian utuh ini menjadi lokomotif & kereta satuan di Gudang"
                                 onClick={() => {
                                   sfx.click();
@@ -2365,48 +2272,41 @@ export function FleetPanel() {
 
               {/* Stored Locomotives */}
               <div className="game-card">
-                <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--muted)' }}>
+                <div className="u-fs-11 u-fw-800 u-c-muted">
                   LOKOMOTIF ({invCounts.locos})
                 </div>
                 {storedLocoEntries.length === 0 ? (
-                  <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+                  <div className="u-fs-11-5 u-c-muted">
                     Kosong
                   </div>
                 ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+                  <div className="u-col u-gap-7">
                     {storedLocoEntries.map(([lSpecId, qty]) => {
                       const lSpec = LOCO_CATALOG[lSpecId];
                       if (!lSpec) return null;
                       return (
                         <div
+                          className="u-row u-gap-10 u-p-8-10 u-bg-paper"
                           key={lSpecId}
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: 10,
-                            padding: '8px 10px',
-                            background: 'var(--paper)',
-                            border: '1px solid var(--rule-soft)',
-                          }}
+                          style={{ border: '1px solid var(--rule-soft)' }}
                         >
                           <div className="catalog-unit-thumb">
                             <RealTrainUnitSvg kind="loco" specId={lSpecId} livery={livery} view="side-card" hideBadge />
                           </div>
-                          <div style={{ flex: 1, minWidth: 0 }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                              <strong style={{ fontSize: 12.5 }}>{lSpec.code}</strong>
-                              <span className="badge-tag mono" style={{ background: 'var(--emerald)', color: '#fff' }}>
+                          <div className="u-flex-1 u-min-w-0">
+                            <div className="u-row u-gap-6">
+                              <strong className="u-fs-12-5">{lSpec.code}</strong>
+                              <span className="badge-tag mono u-bg-emerald u-c-white">
                                 Stok ×{qty}
                               </span>
                             </div>
-                            <div style={{ fontSize: 10, color: 'var(--muted)' }}>
+                            <div className="u-fs-10 u-c-muted">
                               Maks {lSpec.maxSpeedKmh} km/j • Tarik {lSpec.maxCarriages} kereta • Tangki {lSpec.fuelTankCapacityL.toLocaleString('id-ID')} L
                             </div>
                           </div>
                           <button
                             type="button"
-                            className="game-btn primary"
-                            style={{ padding: '5px 9px', fontSize: 10 }}
+                            className="game-btn primary u-p-5-9 u-fs-10"
                             onClick={() => {
                               sfx.click();
                               setLocoId(lSpecId);
@@ -2424,44 +2324,38 @@ export function FleetPanel() {
 
               {/* Stored Carriages */}
               <div className="game-card">
-                <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--muted)' }}>
+                <div className="u-fs-11 u-fw-800 u-c-muted">
                   GERBONG ({invCounts.carriages})
                 </div>
                 {storedCarriageEntries.length === 0 ? (
-                  <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+                  <div className="u-fs-11-5 u-c-muted">
                     Kosong
                   </div>
                 ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <div className="u-col u-gap-8">
                     {storedCarriageEntries.map(([cSpecId, qty]) => {
                       const cSpec = CARRIAGE_CATALOG[cSpecId];
                       if (!cSpec) return null;
                       const targetId = attachTargetBySpec[cSpecId] || trains[0]?.id || '';
                       return (
                         <div
+                          className="u-col u-gap-6 u-p-9-10 u-bg-paper"
                           key={cSpecId}
-                          style={{
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: 6,
-                            padding: '9px 10px',
-                            background: 'var(--paper)',
-                            border: '1px solid var(--rule-soft)',
-                          }}
+                          style={{ border: '1px solid var(--rule-soft)' }}
                         >
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                          <div className="u-row u-gap-10">
                             <div className="catalog-unit-thumb">
                               <RealTrainUnitSvg kind="coach" specId={cSpecId} livery={livery} view="side-card" hideBadge />
                             </div>
-                            <div style={{ flex: 1, minWidth: 0 }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <div className="u-flex-1 u-min-w-0">
+                              <div className="u-row u-gap-6">
                                 <DataChips items={[cSpec.code]} />
-                                <strong style={{ fontSize: 12 }}>{cSpec.name}</strong>
-                                <span className="badge-tag mono" style={{ background: 'var(--emerald)', color: '#fff' }}>
+                                <strong className="u-fs-12">{cSpec.name}</strong>
+                                <span className="badge-tag mono u-bg-emerald u-c-white">
                                   Stok ×{qty}
                                 </span>
                               </div>
-                              <div style={{ fontSize: 10, color: 'var(--muted)' }}>
+                              <div className="u-fs-10 u-c-muted">
                                 {cSpec.seats > 0
                                   ? `${cSpec.seats} kursi`
                                   : cSpec.role === 'dining_power'
@@ -2475,7 +2369,7 @@ export function FleetPanel() {
                           </div>
 
                           {trains.length > 0 && (
-                            <div style={{ display: 'flex', gap: 6 }}>
+                            <div className="u-flex u-gap-6">
                               <SearchableSelect
                                 style={{ flex: 1 }}
                                 value={targetId}
@@ -2491,8 +2385,7 @@ export function FleetPanel() {
                               />
                               <button
                                 type="button"
-                                className="game-btn success"
-                                style={{ padding: '5px 10px', fontSize: 10.5, flexShrink: 0 }}
+                                className="game-btn success u-p-5-10 u-fs-10-5 u-shrink-0"
                                 disabled={!targetId}
                                 onClick={() => attachCarriageFromInventory(targetId, cSpecId)}
                               >
@@ -2513,11 +2406,10 @@ export function FleetPanel() {
           ) : (
             <>
               {/* Builder header bar with back to Armada + Info Guide */}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+              <div className="u-row u-between u-gap-8">
                 <button
                   type="button"
-                  className="game-btn"
-                  style={{ padding: '4px 9px', fontSize: 10.5 }}
+                  className="game-btn u-p-4-9 u-fs-10-5"
                   onClick={() => {
                     sfx.click();
                     setTab('list');
@@ -2525,8 +2417,8 @@ export function FleetPanel() {
                 >
                   ← Daftar Armada
                 </button>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <span style={{ fontSize: 11, fontWeight: 800, color: 'var(--cobalt)' }}>
+                <div className="u-row u-gap-6">
+                  <span className="u-fs-11 u-fw-800 u-c-cobalt">
                     {builderMode === 'krl' || metrics.isElectricEmu ? 'Perakitan di Depo KRL' : 'Perakitan di Balai Yasa'}
                   </span>
                   <InfoGuideButton topic={builderMode === 'krl' || metrics.isElectricEmu ? 'krl' : 'depo_by'} />
@@ -2535,11 +2427,11 @@ export function FleetPanel() {
 
               {/* Builder Service Mode Toggle (placed at top so switching mode never shifts buttons under cursor/touch!) */}
               {!isStep2Guided && (
-                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                <div className="u-row u-gap-6">
                   <button
                     type="button"
-                    className={`game-btn ${builderMode === 'passenger' ? 'primary' : ''}`}
-                    style={{ flex: 1, justifyContent: 'center', padding: '7px 8px', fontSize: 10.5, fontWeight: 800, touchAction: 'manipulation' }}
+                    className={`game-btn ${builderMode === 'passenger' ? 'primary' : ''} u-flex-1 u-justify-center u-fs-10-5 u-fw-800`}
+                    style={{ padding: '7px 8px', touchAction: 'manipulation' }}
                     onClick={() => switchBuilderMode('passenger')}
                   >
                     <TrainFront size={13} /> KA Penumpang
@@ -2586,24 +2478,25 @@ export function FleetPanel() {
 
               {/* Workshop / Depo Selector: Exclusive KRL Depots for KRL EMU, Balai Yasa for Intercity/Freight */}
               {builderMode === 'krl' || metrics.isElectricEmu ? (
-                  <div className="game-card" style={{ gap: 6, borderColor: 'rgba(2, 132, 199, 0.35)' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                      <strong style={{ fontSize: 11, color: '#0369a1' }}>
+                  <div className="game-card u-gap-6" style={{ borderColor: 'rgba(2, 132, 199, 0.35)' }}>
+                    <div className="u-row u-between u-gap-6">
+                      <strong className="u-fs-11 u-c-sky-ink">
                         DEPO KRL KHUSUS ({unlockedKrlDeps.length}/{krlDepotCatalog.length} AKTIF)
                       </strong>
                       <InfoGuideButton topic="krl" />
                     </div>
                     {unlockedKrlDeps.length === 0 && (
-                      <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--vermilion)' }}>
+                      <div className="u-fs-10 u-fw-700 u-c-vermilion">
                         Buka minimal 1 Stasiun Depo KRL (MRI / DP / BKD) untuk merakit KRL.
                       </div>
                     )}
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 6 }}>
+                    <div className="u-grid u-gap-6" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }}>
                       {krlDepotCatalog.map((dep) => {
                         const unlocked = Boolean(game.stations[dep.stationId]?.unlocked);
                         const isSelected = unlocked && dep.stationId === activeKrlDepId;
                         return (
                           <button
+                            className="u-grid u-p-8-10 u-gap-4 u-fs-10 u-text-left"
                             key={dep.stationId}
                             type="button"
                             disabled={!unlocked}
@@ -2613,44 +2506,36 @@ export function FleetPanel() {
                               setSelectedKrlDepotId(dep.stationId);
                             }}
                             style={{
-                              padding: '8px 10px',
                               borderRadius: 9,
                               background: isSelected
-                                ? 'rgba(2, 132, 199, 0.14)'
-                                : unlocked
-                                  ? 'var(--surface-alt)'
-                                  : 'var(--paper)',
+                                  ? 'rgba(2, 132, 199, 0.14)'
+                                  : unlocked
+                                    ? 'var(--surface-alt)'
+                                    : 'var(--paper)',
                               border: `1.5px solid ${isSelected ? '#0284c7' : 'var(--rule-soft)'}`,
-                              display: 'grid',
-                              gap: 4,
-                              fontSize: 10,
-                              textAlign: 'left',
                               cursor: unlocked ? 'pointer' : 'not-allowed',
                               touchAction: 'manipulation',
                               opacity: unlocked ? 1 : 0.72,
                               fontFamily: 'inherit',
                             }}
                           >
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
+                            <div className="u-row u-between u-gap-4">
                               <strong style={{ color: unlocked ? 'var(--ink)' : 'var(--muted)' }}>
                                 {dep.name}
                               </strong>
-                              <span className="mono" style={{ fontSize: 9, color: 'var(--muted)' }}>
+                              <span className="mono u-fs-9 u-c-muted">
                                 {dep.stationId}
                               </span>
                             </div>
                             {unlocked ? (
                               <span
-                                style={{
-                                  fontSize: 9.5,
-                                  fontWeight: 800,
-                                  color: isSelected ? '#0284c7' : 'var(--muted)',
-                                }}
+                                className="u-fs-9-5 u-fw-800"
+                                style={{ color: isSelected ? '#0284c7' : 'var(--muted)' }}
                               >
                                 {isSelected ? <><StatusMark ok size={10} /> Dipilih</> : 'Pilih Depo KRL'}
                               </span>
                             ) : (
-                              <span style={{ fontSize: 9.5, color: 'var(--muted)', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                              <span className="u-iflex u-fs-9-5 u-c-muted u-fw-700 u-items-center u-gap-3">
                                 <Lock size={9} /> Buka Stasiun {dep.stationId}
                               </span>
                             )}
@@ -2665,14 +2550,14 @@ export function FleetPanel() {
                 const activeById =
                   unlockedBys.find((b) => b.id === selectedBalaiYasaId)?.id ?? unlockedBys[0]?.id ?? '';
                 return (
-                  <div className="game-card" style={{ gap: 6 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                      <strong style={{ fontSize: 11, color: 'var(--ink)' }}>
+                  <div className="game-card u-gap-6">
+                    <div className="u-row u-between u-gap-6">
+                      <strong className="u-fs-11 u-c-ink">
                         LOKASI BALAI YASA ({unlockedBys.length}/{allBys.length} AKTIF)
                       </strong>
                       <InfoGuideButton topic="depo_by" />
                     </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(165px, 1fr))', gap: 5 }}>
+                    <div className="u-grid u-gap-5" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(165px, 1fr))' }}>
                       {allBys.map((by) => {
                         const isSelected = by.id === activeById;
                         const hostSt = game.stations[by.stationId];
@@ -2683,34 +2568,29 @@ export function FleetPanel() {
                         const canUnlock = !by.unlocked && corridorReady && game.cash >= by.unlockCost;
                         return (
                           <div
+                            className="u-grid u-p-6-8 u-r-8 u-gap-4 u-fs-10"
                             key={by.id}
                             style={{
-                              padding: '6px 8px',
-                              borderRadius: 8,
                               background: isSelected
-                                ? 'var(--rail-orange-soft)'
-                                : by.unlocked
-                                  ? 'var(--surface-alt)'
-                                  : 'var(--paper)',
+                                  ? 'var(--rail-orange-soft)'
+                                  : by.unlocked
+                                    ? 'var(--surface-alt)'
+                                    : 'var(--paper)',
                               border: `1.5px solid ${isSelected ? 'var(--rail-orange)' : 'var(--rule-soft)'}`,
-                              display: 'grid',
-                              gap: 4,
-                              fontSize: 10,
                             }}
                           >
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
+                            <div className="u-row u-between u-gap-4">
                               <strong style={{ color: by.unlocked ? 'var(--ink)' : 'var(--muted)' }}>
                                 {by.name.replace('Balai Yasa ', 'BY ')}
                               </strong>
-                              <span className="mono" style={{ fontSize: 9, color: 'var(--muted)' }}>
+                              <span className="mono u-fs-9 u-c-muted">
                                 {by.stationId}
                               </span>
                             </div>
                             {by.unlocked ? (
                               <button
                                 type="button"
-                                className={`game-btn${isSelected ? ' primary' : ''}`}
-                                style={{ padding: '3px 6px', fontSize: 9.5 }}
+                                className={`game-btn${isSelected ? ' primary' : ''} u-p-3-6 u-fs-9-5`}
                                 onClick={() => {
                                   sfx.click();
                                   setSelectedBalaiYasaId(by.id);
@@ -2721,8 +2601,7 @@ export function FleetPanel() {
                             ) : (
                               <button
                                 type="button"
-                                className="game-btn"
-                                style={{ padding: '3px 6px', fontSize: 9.5 }}
+                                className="game-btn u-p-3-6 u-fs-9-5"
                                 disabled={!canUnlock}
                                 onClick={() => unlockBalaiYasa(by.id)}
                               >
@@ -2749,22 +2628,21 @@ export function FleetPanel() {
                     borderColor: orderCheck.isCompliant ? 'var(--emerald)' : 'var(--cobalt)',
                   }}
                 >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5, fontWeight: 800 }}>
+                  <div className="u-row u-between u-gap-6">
+                    <div className="u-row u-gap-6 u-fs-11-5 u-fw-800">
                       <ClipboardCheck size={14} color={orderCheck.isCompliant ? 'var(--emerald)' : 'var(--cobalt)'} />
                       <span>PESANAN KONTRAK: {activeOrderContract.title}</span>
                     </div>
                     <button
                       type="button"
-                      className="game-btn"
-                      style={{ padding: '4px 8px', fontSize: 9.5 }}
+                      className="game-btn u-p-4-8 u-fs-9-5"
                       onClick={handleLoadOrderPreset}
                     >
                       Muat Preset
                     </button>
                   </div>
 
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                  <div className="u-flex u-wrap u-gap-5">
                     {orderCheck.items.map((it) => (
                       <span
                         key={it.label}
@@ -2781,7 +2659,7 @@ export function FleetPanel() {
                   </div>
 
                   {orderCheck.isCompliant && (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, fontWeight: 800, color: 'var(--emerald)' }}>
+                    <div className="u-row u-gap-5 u-fs-11 u-fw-800 u-c-emerald">
                       <CheckCircle2 size={13} /> Sesuai kontrak
                     </div>
                   )}
@@ -2789,8 +2667,8 @@ export function FleetPanel() {
               )}
 
               <div className="game-card highlight">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11, fontWeight: 800, color: 'var(--muted)' }}>
+                <div className="u-row u-between u-gap-6 u-wrap">
+                  <div className="u-iflex u-items-center u-gap-6 u-fs-11 u-fw-800 u-c-muted">
                     <span>
                       {metrics.isElectricEmu
                         ? `STAMFORMASI SF${1 + carriages.length}`
@@ -2800,7 +2678,7 @@ export function FleetPanel() {
                     </span>
                     {metrics.isElectricEmu && <InfoGuideButton topic="krl" />}
                   </div>
-                  <div className="mono" style={{ fontSize: 10.5, fontWeight: 700 }}>
+                  <div className="mono u-fs-10-5 u-fw-700">
                     {metrics.isElectricEmu
                       ? `${metrics.totalCommuterCapacity ?? metrics.totalSeats} Pax (${metrics.totalSeats} ddk + ${metrics.standingCapacity ?? 0} bdr) · ${metrics.totalLengthM}m`
                       : builderMode === 'freight' || metrics.serviceType === 'freight'
@@ -2811,8 +2689,8 @@ export function FleetPanel() {
 
                 {/* 1-Click KRL Stamformasi Presets (SF4, SF6, SF8, SF10, SF12) */}
                 {metrics.isElectricEmu && (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                    <span style={{ fontSize: 10, fontWeight: 800, color: '#0369a1' }}>Preset SF:</span>
+                  <div className="u-row u-gap-6 u-wrap">
+                    <span className="u-fs-10 u-fw-800 u-c-sky-ink">Preset SF:</span>
                     {([4, 6, 8, 10, 12] as const).map((sf) => {
                       const activeSf = 1 + carriages.length === sf;
                       const motorId = loco.pairedMotorCarId ?? 'KRL_205_M';
@@ -2820,8 +2698,8 @@ export function FleetPanel() {
                         <button
                           key={sf}
                           type="button"
-                          className={`game-btn ${activeSf ? 'primary' : ''}`}
-                          style={{ padding: '5px 10px', minHeight: 30, fontSize: 10.5, fontWeight: 800, touchAction: 'manipulation' }}
+                          className={`game-btn ${activeSf ? 'primary' : ''} u-p-5-10 u-fs-10-5 u-fw-800`}
+                          style={{ minHeight: 30, touchAction: 'manipulation' }}
                           onClick={() => {
                             sfx.click();
                             setCarriages(Array(sf - 1).fill(motorId));
@@ -2876,9 +2754,9 @@ export function FleetPanel() {
                 </div>
 
                 {builderMode === 'freight' || metrics.serviceType === 'freight' ? (
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+                  <div className="u-grid u-cols-3 u-gap-8">
                     <div>
-                      <div style={{ fontSize: 10, color: 'var(--muted)', fontWeight: 700 }}>
+                      <div className="u-fs-10 u-c-muted u-fw-700">
                         Beban Penuh ({metrics.grossLoadedWeightTons} dari {metrics.maxWeightTons}t)
                       </div>
                       <div className="meter-track">
@@ -2893,7 +2771,7 @@ export function FleetPanel() {
                       </div>
                     </div>
                     <div>
-                      <div style={{ fontSize: 10, color: 'var(--muted)', fontWeight: 700 }}>
+                      <div className="u-fs-10 u-c-muted u-fw-700">
                         Siding ({metrics.totalLengthM} dari {maxBuilderLengthM}m)
                       </div>
                       <div className="meter-track">
@@ -2907,15 +2785,15 @@ export function FleetPanel() {
                       </div>
                     </div>
                     <div>
-                      <div style={{ fontSize: 10, color: 'var(--muted)', fontWeight: 700 }}>
+                      <div className="u-fs-10 u-c-muted u-fw-700">
                         Komoditas ({metrics.supportedCommodities.length})
                       </div>
-                      <div style={{ display: 'flex', gap: 3, flexWrap: 'wrap', marginTop: 2 }}>
+                      <div className="u-flex u-gap-3 u-wrap u-mt-2">
                         {metrics.supportedCommodities.slice(0, 4).map((cid) => (
                           <span
+                            className="u-iflex u-items-center"
                             key={cid}
                             title={FREIGHT_COMMODITY_CATALOG[cid]?.name}
-                            style={{ display: 'inline-flex', alignItems: 'center' }}
                           >
                             <FreightCommodityIcon commodityId={cid} size={13} />
                           </span>
@@ -2924,9 +2802,9 @@ export function FleetPanel() {
                     </div>
                   </div>
                 ) : (
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+                  <div className="u-grid u-cols-3 u-gap-8">
                     <div>
-                      <div style={{ fontSize: 10, color: 'var(--muted)', fontWeight: 700 }}>
+                      <div className="u-fs-10 u-c-muted u-fw-700">
                         {metrics.isElectricEmu
                           ? `Kapasitas (${metrics.totalCommuterCapacity ?? metrics.totalSeats} pax)`
                           : `Beban (${metrics.totalWeightTons} dari ${metrics.maxWeightTons}t)`}
@@ -2947,7 +2825,7 @@ export function FleetPanel() {
                       </div>
                     </div>
                     <div>
-                      <div style={{ fontSize: 10, color: 'var(--muted)', fontWeight: 700 }}>
+                      <div className="u-fs-10 u-c-muted u-fw-700">
                         Peron ({metrics.totalLengthM} dari 300m)
                       </div>
                       <div className="meter-track">
@@ -2961,7 +2839,7 @@ export function FleetPanel() {
                       </div>
                     </div>
                     <div>
-                      <div style={{ fontSize: 10, color: 'var(--muted)', fontWeight: 600 }}>
+                      <div className="u-fs-10 u-c-muted u-fw-600">
                         {metrics.isElectricEmu
                           ? 'LAA 1500V DC'
                           : `Listrik (${metrics.netPowerKw >= 0 ? `+${metrics.netPowerKw}` : metrics.netPowerKw} kW)`}
@@ -2984,7 +2862,7 @@ export function FleetPanel() {
                 )}
 
                 {metrics.warnings.length > 0 && (
-                  <div style={{ fontSize: 11, color: 'var(--vermilion)', fontWeight: 800 }}>
+                  <div className="u-fs-11 u-c-vermilion u-fw-800">
                     {metrics.warnings.map((w) => (
                       <div key={w}>{w}</div>
                     ))}
@@ -2994,7 +2872,7 @@ export function FleetPanel() {
 
               <div className="fleet-builder-columns">
               <div className="game-card">
-                <label style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--muted)' }}>
+                <label className="u-fs-10-5 u-fw-800 u-c-muted">
                   NAMA RANGKAIAN
                 </label>
                 <input
@@ -3004,12 +2882,12 @@ export function FleetPanel() {
                   placeholder={builderMode === 'freight' ? 'KA Barang 01' : 'Trainset 01'}
                 />
 
-                <label style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--muted)', marginTop: 4 }}>
+                <label className="u-fs-10-5 u-fw-800 u-c-muted u-mt-4">
                   {builderMode === 'krl'
                     ? 'PILIH SERI KRL COMMUTER (GEN 1 → GEN 3)'
                     : `PILIH LOKOMOTIF ${builderMode === 'freight' ? '(UTAMA)' : ''}`}
                 </label>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <div className="u-col u-gap-6">
                   {Object.values(LOCO_CATALOG)
                     .filter((l) => (builderMode === 'krl' ? l.tractionType === 'electric_emu' : l.tractionType !== 'electric_emu'))
                     .map((l) => {
@@ -3048,37 +2926,36 @@ export function FleetPanel() {
                           title={l.name}
                         />
                       </div>
-                      <div style={{ flex: 1, minWidth: 0, textAlign: 'left' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                            <strong style={{ fontSize: 12 }}>{l.code}</strong>
+                      <div className="u-flex-1 u-min-w-0 u-text-left">
+                        <div className="u-row u-between u-gap-6">
+                          <span className="u-iflex u-items-center u-gap-5">
+                            <strong className="u-fs-12">{l.code}</strong>
                             {l.freightSpecialized && (
                               <span
-                                className="badge-tag mono"
-                                style={{ background: '#b45309', color: '#fff', fontSize: 8, padding: '1px 4px' }}
+                                className="badge-tag mono u-bg-amber-ink u-c-white u-fs-8 u-p-1-4"
                               >
                                 KARGO BERAT
                               </span>
                             )}
                             {!unlocked && (
                               <span
-                                className="badge-tag mono"
-                                style={{ background: '#ede9fe', color: '#6d28d9', fontSize: 8.5, padding: '1px 5px', display: 'inline-flex', alignItems: 'center', gap: 3 }}
+                                className="badge-tag mono u-iflex u-bg-violet-soft u-c-violet-ink u-fs-8-5 u-items-center u-gap-3"
+                                style={{ padding: '1px 5px' }}
                               >
                                 <Lock size={9} /> R&amp;D
                               </span>
                             )}
                             {unlocked && invQty > 0 && (
                               <span
-                                className="badge-tag mono"
-                                style={{ background: 'var(--emerald)', color: '#fff', fontSize: 8.5, padding: '1px 5px' }}
+                                className="badge-tag mono u-bg-emerald u-c-white u-fs-8-5"
+                                style={{ padding: '1px 5px' }}
                               >
                                 GUDANG ×{invQty}
                               </span>
                             )}
                           </span>
                           {!unlocked ? (
-                            <span className="mono" style={{ fontSize: 10.5, fontWeight: 800, color: '#7c3aed' }}>
+                            <span className="mono u-fs-10-5 u-fw-800 u-c-violet">
                               Buka di R&amp;D
                             </span>
                           ) : invQty > 0 ? (
@@ -3087,7 +2964,7 @@ export function FleetPanel() {
                             <PriceTag amount={l.purchasePrice} tone="price" size="xs" />
                           )}
                         </div>
-                        <div style={{ fontSize: 10.5, opacity: 0.85, marginTop: 1 }}>
+                        <div className="u-fs-10-5 u-mt-1" style={{ opacity: 0.85 }}>
                           {unlocked
                             ? l.tractionType === 'electric_emu'
                               ? `${l.maxSpeedKmh} km/j · ${(l.seats ?? 54) + (l.standingCapacity ?? 106)} pax`
@@ -3103,25 +2980,17 @@ export function FleetPanel() {
                 {/* Traksi Ganda (Double Traction) Section for Freight Mode */}
                 {builderMode === 'freight' && (
                   <div
-                    style={{
-                      marginTop: 6,
-                      padding: '7px 9px',
-                      borderRadius: 8,
-                      background: activeSecondaryLocoId ? 'rgba(217,119,6,0.1)' : 'var(--paper)',
-                      border: `1px solid ${activeSecondaryLocoId ? '#d97706' : 'var(--rule-soft)'}`,
-                      display: 'grid',
-                      gap: 6,
-                    }}
+                    className="u-grid u-mt-6 u-p-7-9 u-r-8 u-gap-6"
+                    style={{ background: activeSecondaryLocoId ? 'rgba(217,119,6,0.1)' : 'var(--paper)', border: `1px solid ${activeSecondaryLocoId ? '#d97706' : 'var(--rule-soft)'}` }}
                   >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 10.5, fontWeight: 800, color: '#b45309' }}>
+                    <div className="u-row u-between u-gap-6">
+                      <span className="u-iflex u-items-center u-gap-5 u-fs-10-5 u-fw-800 u-c-amber-ink">
                         <DoubleTractionIcon size={15} /> Traksi Ganda (2 Lokomotif)
                       </span>
                       {!doubleTractionUnlocked ? (
                         <button
                           type="button"
-                          className="game-btn"
-                          style={{ padding: '3px 7px', fontSize: 9.5 }}
+                          className="game-btn u-p-3-7 u-fs-9-5"
                           onClick={() => {
                             sfx.click();
                             setActivePanel('research');
@@ -3132,8 +3001,7 @@ export function FleetPanel() {
                       ) : (
                         <button
                           type="button"
-                          className={`game-btn ${activeSecondaryLocoId ? 'primary' : ''}`}
-                          style={{ padding: '3px 8px', fontSize: 9.5 }}
+                          className={`game-btn ${activeSecondaryLocoId ? 'primary' : ''} u-p-3-8 u-fs-9-5`}
                           onClick={() => {
                             sfx.click();
                             setSecondaryLocoId((prev) => (prev ? null : locoId));
@@ -3143,21 +3011,20 @@ export function FleetPanel() {
                         </button>
                       )}
                     </div>
-                    <div style={{ fontSize: 9.5, color: 'var(--muted)' }}>
+                    <div className="u-fs-9-5 u-c-muted">
                       {doubleTractionUnlocked
                         ? '+90% daya tarik & tangki solar ganda.'
                         : 'Terkunci · Riset di R&D.'}
                     </div>
                     {doubleTractionUnlocked && activeSecondaryLocoId && (
-                      <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                      <div className="u-flex u-gap-5 u-wrap">
                         {Object.values(LOCO_CATALOG)
                           .filter((l) => isLocoUnlockedByResearch(game, l.id))
                           .map((l) => (
                             <button
                               key={`sec_${l.id}`}
                               type="button"
-                              className={`game-btn ${activeSecondaryLocoId === l.id ? 'primary' : ''}`}
-                              style={{ padding: '3px 7px', fontSize: 9.5 }}
+                              className={`game-btn ${activeSecondaryLocoId === l.id ? 'primary' : ''} u-p-3-7 u-fs-9-5`}
                               onClick={() => {
                                 sfx.click();
                                 setSecondaryLocoId(l.id);
@@ -3173,27 +3040,26 @@ export function FleetPanel() {
               </div>
 
               <div className="game-card">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--muted)' }}>
+                <div className="u-row u-between">
+                  <span className="u-fs-10-5 u-fw-800 u-c-muted">
                     {builderMode === 'krl'
                       ? 'KERETA MOTOR KRL (PANTOGRAF)'
                       : builderMode === 'freight'
                         ? 'KATALOG GERBONG BARANG (GD · GB · KKW · KKBW)'
                         : 'KATALOG GERBONG (GEN 1 → GEN 3)'}
                   </span>
-                  <div style={{ display: 'flex', gap: 5 }}>
+                  <div className="u-flex u-gap-5">
                     <button
                       type="button"
-                      className="game-btn"
-                      style={{ padding: '4px 8px', fontSize: 10, color: '#6d28d9', borderColor: '#c4b5fd' }}
+                      className="game-btn u-p-4-8 u-fs-10 u-c-violet-ink"
+                      style={{ borderColor: '#c4b5fd' }}
                       onClick={() => setActivePanel('research')}
                     >
                       <FlaskConical size={11} /> Menu R&amp;D
                     </button>
                     <button
                       type="button"
-                      className="game-btn"
-                      style={{ padding: '4px 8px', fontSize: 10 }}
+                      className="game-btn u-p-4-8 u-fs-10"
                       onClick={() => {
                         setCarriages([]);
                         setCarriageConfigs([]);
@@ -3263,8 +3129,8 @@ export function FleetPanel() {
                             />
                             {!unlocked ? (
                               <span
-                                className="catalog-count-pill mono"
-                                style={{ background: '#6d28d9', display: 'inline-flex', alignItems: 'center', gap: 3 }}
+                                className="catalog-count-pill mono u-iflex u-items-center u-gap-3"
+                                style={{ background: '#6d28d9' }}
                               >
                                 <Lock size={9} /> R&amp;D
                               </span>
@@ -3274,12 +3140,12 @@ export function FleetPanel() {
                               )
                             )}
                           </div>
-                          <div style={{ display: 'flex', width: '100%', justifyContent: 'space-between', alignItems: 'center', fontWeight: 800, fontSize: 11.5 }}>
+                          <div className="u-row u-w-full u-between u-fw-800 u-fs-11-5">
                             <span>
                               {unlocked ? <Plus size={11} style={{ verticalAlign: 'middle' }} /> : <Lock size={10} style={{ verticalAlign: 'middle' }} />} {c.code}
                             </span>
                             {!unlocked ? (
-                              <span className="mono" style={{ fontSize: 10, color: '#7c3aed', fontWeight: 800 }}>
+                              <span className="mono u-fs-10 u-c-violet u-fw-800">
                                 Riset R&amp;D
                               </span>
                             ) : invQty > 0 ? (
@@ -3288,10 +3154,10 @@ export function FleetPanel() {
                               <PriceTag amount={c.purchasePrice} tone="price" size="xs" />
                             )}
                           </div>
-                          <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--ink)', textAlign: 'left', lineHeight: 1.2 }}>
+                          <div className="u-fs-10 u-fw-700 u-c-ink u-text-left" style={{ lineHeight: 1.2 }}>
                             {c.name.replace('Kereta ', '')}
                           </div>
-                          <div style={{ fontSize: 10, fontWeight: 500, color: 'var(--muted)', textAlign: 'left' }}>
+                          <div className="u-fs-10 u-fw-500 u-c-muted u-text-left">
                             {!unlocked
                               ? `Riset: ${reqNode?.title ?? 'R&D'}`
                               : isFreightWagon
@@ -3316,7 +3182,7 @@ export function FleetPanel() {
 
               <div className="fleet-builder-checkout">
                 <div>
-                  <div style={{ fontSize: 10, color: 'var(--muted)', fontWeight: 800 }}>
+                  <div className="u-fs-10 u-c-muted u-fw-800">
                     {costInfo.savedFromInventory > 0 ? 'BIAYA TUNAI' : 'TOTAL'}
                     {effectiveBuyQty > 1 ? ` (${effectiveBuyQty}× UNIT)` : ''}
                   </div>
@@ -3329,29 +3195,22 @@ export function FleetPanel() {
                     />
                   </div>
                   {costInfo.savedFromInventory > 0 && (
-                    <div className="mono" style={{ fontSize: 9.5, color: 'var(--emerald)', fontWeight: 700 }}>
+                    <div className="mono u-fs-9-5 u-c-emerald u-fw-700">
                       <PriceTag amount={-costInfo.savedFromInventory} suffix="dari gudang" tone="profit" size="xs" />
                     </div>
                   )}
                 </div>
                 <div className="fleet-builder-buy">
                   <div
+                    className="u-iflex u-items-center u-gap-2 u-bg-surface u-r-8"
                     role="group"
                     aria-label="Jumlah beli trainset"
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 2,
-                      padding: 3,
-                      background: 'var(--surface)',
-                      border: '1px solid var(--rule)',
-                      borderRadius: 8,
-                    }}
+                    style={{ padding: 3, border: '1px solid var(--rule)' }}
                   >
                     <button
                       type="button"
-                      className="game-btn"
-                      style={{ padding: '5px 8px', minHeight: 30 }}
+                      className="game-btn u-p-5-8"
+                      style={{ minHeight: 30 }}
                       aria-label="Kurangi jumlah trainset"
                       disabled={isStep2Guided || effectiveBuyQty <= 1}
                       onClick={() => {
@@ -3362,22 +3221,16 @@ export function FleetPanel() {
                       <Minus size={12} />
                     </button>
                     <span
-                      className="mono"
-                      style={{
-                        minWidth: 28,
-                        textAlign: 'center',
-                        fontSize: 12,
-                        fontWeight: 800,
-                        color: 'var(--ink)',
-                      }}
+                      className="mono u-text-center u-fs-12 u-fw-800 u-c-ink"
+                      style={{ minWidth: 28 }}
                       aria-label={`Jumlah ${effectiveBuyQty} trainset`}
                     >
                       {effectiveBuyQty}×
                     </span>
                     <button
                       type="button"
-                      className="game-btn"
-                      style={{ padding: '5px 8px', minHeight: 30 }}
+                      className="game-btn u-p-5-8"
+                      style={{ minHeight: 30 }}
                       aria-label="Tambah jumlah trainset"
                       disabled={isStep2Guided || effectiveBuyQty >= 10}
                       onClick={() => {

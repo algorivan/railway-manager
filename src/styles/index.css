@@ -1,6 +1,7 @@
 /* Gaya antarmuka, dipecah per area. Urutan impor ikut menentukan aturan mana yang menang,
    jadi modul dasar (tokens, components, workspace) harus tetap di atas. */
 @import './tokens.css';
+@import './utilities.css';
 @import './components.css';
 @import './workspace.css';
 @import './hud.css';

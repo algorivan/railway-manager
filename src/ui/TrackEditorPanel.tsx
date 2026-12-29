@@ -940,7 +940,7 @@ export function TrackEditorPanel() {
                     </span>
                   </div>
                   <div className="te-card-body">
-                    <div className="te-seg-control" style={{ gridTemplateColumns: '1fr 1fr' }}>
+                    <div className="te-seg-control u-cols-2">
                       <button
                         type="button"
                         className={ed.addStationPreset.mode === 'station' ? 'active' : ''}

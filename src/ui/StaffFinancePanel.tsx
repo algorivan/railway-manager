@@ -356,8 +356,8 @@ function FinancialPerformanceChart({
 
             return (
               <g
+                className="u-pointer"
                 key={p.key}
-                style={{ cursor: 'pointer' }}
                 onClick={() => setSelectedIdx(i)}
                 onMouseEnter={() => setSelectedIdx(i)}
                 tabIndex={0}
@@ -412,10 +412,10 @@ function FinancialPerformanceChart({
           <>
             <span><i style={{ background: '#137347' }} />Pendapatan</span>
             <span><i style={{ background: '#c81e2b' }} />Biaya</span>
-            <span><i style={{ background: '#005a9c' }} />Laba</span>
+            <span><i className="u-bg-cobalt" />Laba</span>
           </>
         ) : metric === 'cash' ? (
-          <span><i style={{ background: '#005a9c' }} />Saldo Kas</span>
+          <span><i className="u-bg-cobalt" />Saldo Kas</span>
         ) : (
           <>
             <span><i style={{ background: '#137347' }} />Positif</span>
@@ -626,27 +626,24 @@ export function StaffFinancePanel() {
           {tab === 'finance' && (
             <div className="ws-stack">
               {/* 3 Soft-Touch Primary Finance Summary Cards */}
-              <div className="gapeka-kpi-strip" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
+              <div className="gapeka-kpi-strip u-cols-3">
                 <div className="gapeka-kpi-cell">
                   <span className="gapeka-kpi-label">Pendapatan</span>
-                  <strong className="mono" style={{ fontSize: 15, color: 'var(--emerald)' }}>
+                  <strong className="mono u-fs-15 u-c-emerald">
                     <PriceTag amount={analysis.estDailyRevenue} total plain />
                   </strong>
                 </div>
                 <div className="gapeka-kpi-cell">
                   <span className="gapeka-kpi-label">Biaya</span>
-                  <strong className="mono" style={{ fontSize: 15, color: 'var(--vermilion)' }}>
+                  <strong className="mono u-fs-15 u-c-vermilion">
                     <PriceTag amount={analysis.estDailyCost} total plain />
                   </strong>
                 </div>
                 <div className="gapeka-kpi-cell">
                   <span className="gapeka-kpi-label">Laba Bersih</span>
                   <strong
-                    className="mono"
-                    style={{
-                      fontSize: 15,
-                      color: analysis.estDailyProfit >= 0 ? 'var(--emerald)' : 'var(--vermilion)',
-                    }}
+                    className="mono u-fs-15"
+                    style={{ color: analysis.estDailyProfit >= 0 ? 'var(--emerald)' : 'var(--vermilion)' }}
                   >
                     <PriceTag amount={analysis.estDailyProfit} signed total plain />
                   </strong>
@@ -666,117 +663,102 @@ export function StaffFinancePanel() {
 
               <div className="ws-stack">
               {/* Compact 5-Segment Cost Mix Bar (BBM, TAC, KRU, SERVIS, INFRA) */}
-              <div className="game-card" style={{ padding: '7px 10px', gap: 5 }}>
+              <div className="game-card u-p-7-10 u-gap-5">
                 {analysis.estDailyCost > 0 && (
                   <div
-                    style={{
-                      height: 6,
-                      display: 'flex',
-                      overflow: 'hidden',
-                      background: 'var(--paper)',
-                      borderRadius: 4,
-                    }}
+                    className="u-flex u-clip u-bg-paper u-r-4"
+                    style={{ height: 6 }}
                   >
-                    <div style={{ width: `${netFuelPct}%`, background: '#d97706' }} />
+                    <div className="u-bg-amber-strong" style={{ width: `${netFuelPct}%` }} />
                     {hasLaaCost && <div style={{ width: `${netElecPct}%`, background: '#0284c7' }} />}
-                    <div style={{ width: `${netTacPct}%`, background: '#005a9c' }} />
+                    <div className="u-bg-cobalt" style={{ width: `${netTacPct}%` }} />
                     <div style={{ width: `${netCrewPct}%`, background: '#0f766e' }} />
                     <div style={{ width: `${netMaintPct}%`, background: '#64748b' }} />
                     <div style={{ width: `${netInfraPct}%`, background: '#7c3aed' }} />
                   </div>
                 )}
                 <div
-                  className="mono"
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: hasLaaCost ? 'repeat(6, 1fr)' : 'repeat(5, 1fr)',
-                    gap: 4,
-                    fontSize: 9.2,
-                  }}
+                  className="mono u-grid u-gap-4 u-fs-9-2"
+                  style={{ gridTemplateColumns: hasLaaCost ? 'repeat(6, 1fr)' : 'repeat(5, 1fr)' }}
                 >
                   <div>
-                    <span style={{ color: '#b45309', fontWeight: 700 }}>BBM {netFuelPct}%</span>
-                    <div style={{ fontWeight: 800 }}><PriceTag amount={analysis.estDailyFuelCost} total size="xs" /></div>
+                    <span className="u-c-amber-ink u-fw-700">BBM {netFuelPct}%</span>
+                    <div className="u-fw-800"><PriceTag amount={analysis.estDailyFuelCost} total size="xs" /></div>
                   </div>
                   {hasLaaCost && (
                     <div>
-                      <span style={{ color: '#0284c7', fontWeight: 700 }}>LAA {netElecPct}%</span>
-                      <div style={{ fontWeight: 800 }}><PriceTag amount={analysis.estDailyElectricityCost} total size="xs" /></div>
+                      <span className="u-fw-700" style={{ color: '#0284c7' }}>LAA {netElecPct}%</span>
+                      <div className="u-fw-800"><PriceTag amount={analysis.estDailyElectricityCost} total size="xs" /></div>
                     </div>
                   )}
                   <div>
-                    <span style={{ color: 'var(--cobalt)', fontWeight: 700 }}>TAC {netTacPct}%</span>
-                    <div style={{ fontWeight: 800 }}><PriceTag amount={analysis.estDailyTacCost} total size="xs" /></div>
+                    <span className="u-c-cobalt u-fw-700">TAC {netTacPct}%</span>
+                    <div className="u-fw-800"><PriceTag amount={analysis.estDailyTacCost} total size="xs" /></div>
                   </div>
                   <div>
-                    <span style={{ color: '#0f766e', fontWeight: 700 }}>KRU {netCrewPct}%</span>
-                    <div style={{ fontWeight: 800 }}><PriceTag amount={analysis.estDailyCrewCost} total size="xs" /></div>
+                    <span className="u-c-teal-ink u-fw-700">KRU {netCrewPct}%</span>
+                    <div className="u-fw-800"><PriceTag amount={analysis.estDailyCrewCost} total size="xs" /></div>
                   </div>
                   <div>
-                    <span style={{ color: 'var(--muted)', fontWeight: 700 }}>SERVIS {netMaintPct}%</span>
-                    <div style={{ fontWeight: 800 }}><PriceTag amount={analysis.estDailyMaintCost} total size="xs" /></div>
+                    <span className="u-c-muted u-fw-700">SERVIS {netMaintPct}%</span>
+                    <div className="u-fw-800"><PriceTag amount={analysis.estDailyMaintCost} total size="xs" /></div>
                   </div>
                   <div>
-                    <span style={{ color: '#7c3aed', fontWeight: 700 }}>INFRA {netInfraPct}%</span>
-                    <div style={{ fontWeight: 800 }}>
+                    <span className="u-c-violet u-fw-700">INFRA {netInfraPct}%</span>
+                    <div className="u-fw-800">
                       <PriceTag amount={analysis.estDailyInfraUpkeepCost} total size="xs" />
                     </div>
                   </div>
                 </div>
                 {analysis.infraUpkeep.govSubsidySavings > 0 && (
-                  <div className="mono" style={{ fontSize: 9.2, color: 'var(--emerald)', fontWeight: 700 }}>
+                  <div className="mono u-fs-9-2 u-c-emerald u-fw-700">
                     Subsidi Upkeep MoU Pemerintah hemat <PriceTag amount={analysis.infraUpkeep.govSubsidySavings} total size="xs" /> · hr
                   </div>
                 )}
                 {(analysis.infraUpkeep.freightTerminals ?? 0) > 0 && (
-                  <div className="mono" style={{ fontSize: 9.2, color: '#b45309', fontWeight: 700 }}>
+                  <div className="mono u-fs-9-2 u-c-amber-ink u-fw-700">
                     Termasuk Upkeep Terminal Barang: <PriceTag amount={analysis.infraUpkeep.freightTerminals ?? 0} total size="xs" /> · hr
                   </div>
                 )}
               </div>
 
               {/* Compact Revenue Source Breakdown including KA Barang */}
-              <div className="game-card" style={{ padding: '7px 10px', gap: 5 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span style={{ fontSize: 10, fontWeight: 800, color: 'var(--ink)' }}>
+              <div className="game-card u-p-7-10 u-gap-5">
+                <div className="u-row u-between">
+                  <span className="u-fs-10 u-fw-800 u-c-ink">
                     SUMBER PENDAPATAN HARI INI
                   </span>
                   {(game.finance.lifetimeCargoTons ?? 0) > 0 && (
-                    <span className="mono" style={{ fontSize: 9.5, color: '#b45309', fontWeight: 700 }}>
+                    <span className="mono u-fs-9-5 u-c-amber-ink u-fw-700">
                       Total Kargo: {(game.finance.lifetimeCargoTons ?? 0).toLocaleString('id-ID')} ton
                     </span>
                   )}
                 </div>
                 <div
-                  className="mono"
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(4, 1fr)',
-                    gap: 4,
-                    fontSize: 9.4,
-                  }}
+                  className="mono u-grid u-gap-4"
+                  style={{ gridTemplateColumns: 'repeat(4, 1fr)', fontSize: 9.4 }}
                 >
                   <div>
-                    <span style={{ color: 'var(--cobalt)', fontWeight: 700 }}>Tiket KA</span>
-                    <div style={{ fontWeight: 800 }}>
+                    <span className="u-c-cobalt u-fw-700">Tiket KA</span>
+                    <div className="u-fw-800">
                       <PriceTag amount={analysis.todayBreakdown.ticket} total size="xs" />
                     </div>
                   </div>
                   <div>
-                    <span style={{ color: '#b45309', fontWeight: 700 }}>Pendapatan KA Barang</span>
-                    <div style={{ fontWeight: 800, color: '#b45309' }}>
+                    <span className="u-c-amber-ink u-fw-700">Pendapatan KA Barang</span>
+                    <div className="u-fw-800 u-c-amber-ink">
                       <PriceTag amount={analysis.todayBreakdown.freight} total size="xs" />
                     </div>
                   </div>
                   <div>
-                    <span style={{ color: '#0f766e', fontWeight: 700 }}>Restorasi</span>
-                    <div style={{ fontWeight: 800 }}>
+                    <span className="u-c-teal-ink u-fw-700">Restorasi</span>
+                    <div className="u-fw-800">
                       <PriceTag amount={analysis.todayBreakdown.dining} total size="xs" />
                     </div>
                   </div>
                   <div>
-                    <span style={{ color: 'var(--emerald)', fontWeight: 700 }}>PSO dan Subsidi</span>
-                    <div style={{ fontWeight: 800 }}>
+                    <span className="u-c-emerald u-fw-700">PSO dan Subsidi</span>
+                    <div className="u-fw-800">
                       <PriceTag amount={analysis.todayBreakdown.pso + analysis.todayBreakdown.govSubsidy} total size="xs" />
                     </div>
                   </div>
@@ -788,53 +770,33 @@ export function StaffFinancePanel() {
               </div>
               {/* Search, Filter & Sort Controls */}
               {analysis.routes.length > 0 && (
-                <div className="game-card" style={{ padding: '10px 12px', gap: 8 }}>
+                <div className="game-card u-p-10-12 u-gap-8">
                   <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 7,
-                      padding: '7px 12px',
-                      borderRadius: 999,
-                      background: 'var(--surface-alt)',
-                      border: '1px solid var(--rule-soft)',
-                    }}
+                    className="u-row u-gap-7 u-p-7-12 u-r-full u-bg-surface-alt"
+                    style={{ border: '1px solid var(--rule-soft)' }}
                   >
                     <Search size={13} color="var(--muted)" />
                     <input
+                      className="u-border-none u-bg-none u-fs-11-5 u-fw-600 u-w-full u-c-ink"
                       type="text"
                       value={search}
                       onChange={(e) => setSearch(e.target.value)}
                       placeholder="Cari relasi / kode..."
-                      style={{
-                        border: 'none',
-                        outline: 'none',
-                        background: 'transparent',
-                        fontSize: 11.5,
-                        fontWeight: 600,
-                        width: '100%',
-                        color: 'var(--ink)',
-                      }}
+                      style={{ outline: 'none' }}
                     />
                     {search && (
                       <button
+                        className="u-border-none u-bg-none u-pointer u-p-2 u-c-muted"
                         type="button"
                         onClick={() => setSearch('')}
-                        style={{
-                          border: 'none',
-                          background: 'transparent',
-                          cursor: 'pointer',
-                          padding: 2,
-                          color: 'var(--muted)',
-                        }}
                       >
                         <X size={11} />
                       </button>
                     )}
                   </div>
 
-                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                    <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                  <div className="u-row u-between u-gap-6 u-wrap">
+                    <div className="u-flex u-gap-4 u-wrap">
                       {(
                         [
                           ['all', `Semua (${analysis.routes.length})`],
@@ -847,8 +809,7 @@ export function StaffFinancePanel() {
                         <button
                           key={id}
                           type="button"
-                          className={`game-btn ${statusFilter === id ? 'primary' : ''}`}
-                          style={{ padding: '3px 7px', fontSize: 9.5 }}
+                          className={`game-btn ${statusFilter === id ? 'primary' : ''} u-p-3-7 u-fs-9-5`}
                           onClick={() => {
                             sfx.click();
                             setStatusFilter(id);
@@ -859,7 +820,7 @@ export function StaffFinancePanel() {
                       ))}
                     </div>
 
-                    <div style={{ display: 'flex', gap: 3, flexWrap: 'wrap' }}>
+                    <div className="u-flex u-gap-3 u-wrap">
                       {(
                         [
                           ['profit_desc', 'Laba ↓'],
@@ -871,8 +832,7 @@ export function StaffFinancePanel() {
                         <button
                           key={id}
                           type="button"
-                          className={`game-btn ${sortBy === id ? 'primary' : ''}`}
-                          style={{ padding: '2px 6px', fontSize: 9 }}
+                          className={`game-btn ${sortBy === id ? 'primary' : ''} u-p-2-6 u-fs-9`}
                           onClick={() => {
                             sfx.click();
                             setSortBy(id);
@@ -889,11 +849,11 @@ export function StaffFinancePanel() {
               {/* Per-Route P&L Accordion */}
               {analysis.routes.length === 0 ? (
                 <div className="game-card">
-                  <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>Belum ada relasi</div>
+                  <div className="u-fs-11-5 u-c-muted">Belum ada relasi</div>
                 </div>
               ) : filteredRoutes.length === 0 ? (
                 <div className="game-card">
-                  <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>Tidak ada hasil</div>
+                  <div className="u-fs-11-5 u-c-muted">Tidak ada hasil</div>
                 </div>
               ) : (
                 filteredRoutes.map((r) => {
@@ -916,44 +876,27 @@ export function StaffFinancePanel() {
                       }}
                     >
                       <div
-                        style={{
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          gap: 8,
-                          cursor: 'pointer',
-                        }}
+                        className="u-row u-between u-gap-8 u-pointer"
                         onClick={() => {
                           sfx.click();
                           setExpandedRouteId(isExpanded ? null : r.routeId);
                         }}
                       >
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <div className="u-flex-1 u-min-w-0">
+                          <div className="u-row u-gap-6 u-wrap">
                             <span
-                              style={{
-                                width: 9,
-                                height: 9,
-                                borderRadius: 999,
-                                background: r.routeColor,
-                                display: 'inline-block',
-                                flexShrink: 0,
-                              }}
+                              className="u-r-full u-shrink-0"
+                              style={{ width: 9, height: 9, background: r.routeColor, display: 'inline-block' }}
                             />
-                            <span style={{ fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            <span className="u-truncate u-fs-13 u-fw-600">
                               {r.routeName}
                             </span>
-                            <span className="mono" style={{ fontSize: 10.5, fontWeight: 600, color: 'var(--cobalt)' }}>
+                            <span className="mono u-fs-10-5 u-fw-600 u-c-cobalt">
                               {r.corridorCode}
                             </span>
                             <span
-                              className="badge-tag mono"
-                              style={{
-                                background: st.bg,
-                                color: '#ffffff',
-                                fontSize: 9,
-                                padding: '2px 7px',
-                              }}
+                              className="badge-tag mono u-c-white u-fs-9 u-p-2-7"
+                              style={{ background: st.bg }}
                             >
                               {st.label}
                               {r.profitStatus !== 'nonaktif'
@@ -961,39 +904,34 @@ export function StaffFinancePanel() {
                                 : ''}
                             </span>
                           </div>
-                          <div style={{ fontSize: 10.5, color: 'var(--muted)', marginTop: 2, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                          <div className="u-row u-fs-10-5 u-c-muted u-mt-2 u-gap-8 u-wrap">
                             <span>{r.assignedTrainCount} KA · {r.tripsPerDay}× PP</span>
                             <span>{r.distanceKm} km</span>
                           </div>
                         </div>
 
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                        <div className="u-row u-gap-6 u-shrink-0">
                           <div style={{ textAlign: 'right' }}>
                             <div
-                              className="mono"
+                              className="mono u-iflex u-fs-12 u-fw-800 u-items-center u-gap-3"
                               style={{
-                                fontSize: 12,
-                                fontWeight: 800,
                                 color:
-                                  r.profitStatus === 'nonaktif'
-                                    ? 'var(--muted)'
-                                    : r.estDailyProfit >= 0
-                                      ? 'var(--emerald)'
-                                      : 'var(--vermilion)',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: 3,
+                                    r.profitStatus === 'nonaktif'
+                                      ? 'var(--muted)'
+                                      : r.estDailyProfit >= 0
+                                        ? 'var(--emerald)'
+                                        : 'var(--vermilion)',
                               }}
                             >
                               {r.profitStatus !== 'nonaktif' &&
                                 (r.estDailyProfit >= 0 ? <TrendingUp size={12} /> : <TrendingDown size={12} />)}
                               {r.profitStatus === 'nonaktif' ? '—' : <PriceTag amount={r.estDailyProfit} signed total plain />}
                             </div>
-                            <div className="mono" style={{ fontSize: 8.5, color: 'var(--muted)' }}>
+                            <div className="mono u-fs-8-5 u-c-muted">
                               LF {r.loadFactorPct}%
                             </div>
                           </div>
-                          <span style={{ color: 'var(--muted)', display: 'inline-flex', alignItems: 'center' }}>
+                          <span className="u-iflex u-c-muted u-items-center">
                             {isExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
                           </span>
                         </div>
@@ -1001,25 +939,16 @@ export function StaffFinancePanel() {
 
                       {isExpanded && (
                         <div
-                          style={{
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: 7,
-                            borderTop: '1px solid var(--rule-soft)',
-                            paddingTop: 8,
-                          }}
+                          className="u-col u-gap-7"
+                          style={{ borderTop: '1px solid var(--rule-soft)', paddingTop: 8 }}
                         >
                           {r.estDailyTotalCost > 0 && (
                             <div
-                              style={{
-                                height: 6,
-                                display: 'flex',
-                                overflow: 'hidden',
-                                background: 'var(--paper)',
-                              }}
+                              className="u-flex u-clip u-bg-paper"
+                              style={{ height: 6 }}
                             >
-                              <div style={{ width: `${fuelPct}%`, background: '#d97706' }} />
-                              <div style={{ width: `${tacPct}%`, background: '#005a9c' }} />
+                              <div className="u-bg-amber-strong" style={{ width: `${fuelPct}%` }} />
+                              <div className="u-bg-cobalt" style={{ width: `${tacPct}%` }} />
                               <div style={{ width: `${crewPct}%`, background: '#0f766e' }} />
                               <div style={{ width: `${maintPct}%`, background: '#64748b' }} />
                             </div>
@@ -1027,43 +956,32 @@ export function StaffFinancePanel() {
 
                           <div className="gapeka-kpi-strip has-money">
                             <div className="gapeka-kpi-cell">
-                              <span className="gapeka-kpi-label" style={{ color: '#b45309' }}>BBM {fuelPct}%</span>
-                              <strong className="mono" style={{ fontSize: 10.5 }}>
+                              <span className="gapeka-kpi-label u-c-amber-ink">BBM {fuelPct}%</span>
+                              <strong className="mono u-fs-10-5">
                                 <PriceTag amount={r.estDailyFuelCost} total size="xs" />
                               </strong>
                             </div>
                             <div className="gapeka-kpi-cell">
-                              <span className="gapeka-kpi-label" style={{ color: 'var(--cobalt)' }}>TAC {tacPct}%</span>
-                              <strong className="mono" style={{ fontSize: 10.5 }}>
+                              <span className="gapeka-kpi-label u-c-cobalt">TAC {tacPct}%</span>
+                              <strong className="mono u-fs-10-5">
                                 <PriceTag amount={r.estDailyTacCost} total size="xs" />
                               </strong>
                             </div>
                             <div className="gapeka-kpi-cell">
-                              <span className="gapeka-kpi-label" style={{ color: '#0f766e' }}>KRU {crewPct}%</span>
-                              <strong className="mono" style={{ fontSize: 10.5 }}>
+                              <span className="gapeka-kpi-label u-c-teal-ink">KRU {crewPct}%</span>
+                              <strong className="mono u-fs-10-5">
                                 <PriceTag amount={r.estDailyCrewCost} total size="xs" />
                               </strong>
                             </div>
                             <div className="gapeka-kpi-cell">
                               <span className="gapeka-kpi-label">SERVIS {maintPct}%</span>
-                              <strong className="mono" style={{ fontSize: 10.5 }}>
+                              <strong className="mono u-fs-10-5">
                                 <PriceTag amount={r.estDailyMaintCost} total size="xs" />
                               </strong>
                             </div>
                           </div>
 
-                          <div
-                            style={{
-                              padding: '7px 10px',
-                              borderRadius: 12,
-                              background: 'var(--surface-alt)',
-                              display: 'flex',
-                              justifyContent: 'space-between',
-                              flexWrap: 'wrap',
-                              gap: 6,
-                              fontSize: 10.5,
-                              color: 'var(--muted)',
-                            }}
+                          <div className="u-flex u-p-7-10 u-r-12 u-bg-surface-alt u-between u-wrap u-gap-6 u-fs-10-5 u-c-muted"
                           >
                             <span>
                               Total Pendapatan{' '}
@@ -1080,11 +998,11 @@ export function StaffFinancePanel() {
                             day={game.lastDailySettlementDay}
                           />
 
-                          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                          <div className="u-flex u-justify-end">
                             <button
                               type="button"
-                              className="game-btn"
-                              style={{ padding: '4px 9px', fontSize: 10, color: 'var(--cobalt)', borderColor: 'var(--cobalt)' }}
+                              className="game-btn u-p-4-9 u-fs-10 u-c-cobalt"
+                              style={{ borderColor: 'var(--cobalt)' }}
                               onClick={() => {
                                 sfx.click();
                                 setActivePanel('routes');
@@ -1106,28 +1024,23 @@ export function StaffFinancePanel() {
             <div className="ws-stack">
               {/* Credit Profile Hero */}
               <div
-                className="game-card highlight"
-                style={{
-                  gap: 8,
-                  borderColor: credit.isInOverdraft ? 'var(--vermilion)' : 'var(--cobalt)',
-                }}
+                className="game-card highlight u-gap-8"
+                style={{ borderColor: credit.isInOverdraft ? 'var(--vermilion)' : 'var(--cobalt)' }}
               >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                <div className="u-row u-between u-gap-8">
+                  <div className="u-row u-gap-7">
                     <Landmark size={15} color="var(--cobalt)" />
-                    <strong style={{ fontSize: 12.5 }}>Profil Kredit Korporasi</strong>
+                    <strong className="u-fs-12-5">Profil Kredit Korporasi</strong>
                   </div>
                   <span
-                    className="badge-tag mono"
+                    className="badge-tag mono u-c-white u-fw-900"
                     style={{
                       background:
-                        credit.rating === 'AAA' || credit.rating === 'AA'
-                          ? 'var(--emerald)'
-                          : credit.rating === 'A' || credit.rating === 'BBB'
-                            ? 'var(--cobalt)'
-                            : 'var(--vermilion)',
-                      color: '#fff',
-                      fontWeight: 900,
+                          credit.rating === 'AAA' || credit.rating === 'AA'
+                            ? 'var(--emerald)'
+                            : credit.rating === 'A' || credit.rating === 'BBB'
+                              ? 'var(--cobalt)'
+                              : 'var(--vermilion)',
                     }}
                   >
                     RATING {credit.rating} · {credit.score}
@@ -1136,19 +1049,8 @@ export function StaffFinancePanel() {
 
                 {credit.isInOverdraft && (
                   <div
-                    className="mono"
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 6,
-                      padding: '6px 9px',
-                      borderRadius: 8,
-                      background: '#fef2f2',
-                      border: '1px solid var(--vermilion)',
-                      color: 'var(--vermilion)',
-                      fontSize: 10.5,
-                      fontWeight: 800,
-                    }}
+                    className="mono u-row u-gap-6 u-p-6-9 u-r-8 u-c-vermilion u-fs-10-5 u-fw-800"
+                    style={{ background: '#fef2f2', border: '1px solid var(--vermilion)' }}
                   >
                     <AlertTriangle size={13} />
                     <span>
@@ -1160,25 +1062,25 @@ export function StaffFinancePanel() {
                 <div className="gapeka-kpi-strip has-money">
                   <div className="gapeka-kpi-cell">
                     <span className="gapeka-kpi-label">LIMIT</span>
-                    <strong className="mono" style={{ fontSize: 11.5 }}>
+                    <strong className="mono u-fs-11-5">
                       <PriceTag amount={credit.creditLimit} total plain />
                     </strong>
                   </div>
                   <div className="gapeka-kpi-cell">
                     <span className="gapeka-kpi-label">TERSEDIA</span>
-                    <strong className="mono" style={{ fontSize: 11.5, color: 'var(--emerald)' }}>
+                    <strong className="mono u-fs-11-5 u-c-emerald">
                       <PriceTag amount={credit.availableCredit} total plain />
                     </strong>
                   </div>
                   <div className="gapeka-kpi-cell">
                     <span className="gapeka-kpi-label">UTANG</span>
-                    <strong className="mono" style={{ fontSize: 11.5, color: 'var(--rail-orange)' }}>
+                    <strong className="mono u-fs-11-5" style={{ color: 'var(--rail-orange)' }}>
                       <PriceTag amount={credit.totalDebt} total plain />
                     </strong>
                   </div>
                   <div className="gapeka-kpi-cell">
                     <span className="gapeka-kpi-label">CICILAN/HR</span>
-                    <strong className="mono" style={{ fontSize: 11.5, color: 'var(--vermilion)' }}>
+                    <strong className="mono u-fs-11-5 u-c-vermilion">
                       <PriceTag amount={credit.dailyDebtServiceRp} total plain />
                     </strong>
                   </div>
@@ -1202,8 +1104,8 @@ export function StaffFinancePanel() {
 
               {/* Active Loans List */}
               {bankingState.loans.length > 0 && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--muted)', textTransform: 'uppercase' }}>
+                <div className="u-col u-gap-6">
+                  <div className="u-fs-11 u-fw-800 u-c-muted" style={{ textTransform: 'uppercase' }}>
                     Fasilitas Aktif ({bankingState.loans.length}/{credit.maxActiveLoans})
                   </div>
                   {bankingState.loans.map((loan) => {
@@ -1212,25 +1114,24 @@ export function StaffFinancePanel() {
                     const dayInstallment = Math.min(loan.principalRemaining, loan.dailyPrincipalRp) + dayInterest;
                     const canRepay = game.cash >= repay.totalCost;
                     return (
-                      <div key={loan.id} className="game-card" style={{ gap: 6, padding: '9px 11px' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                            <strong style={{ fontSize: 12 }}>{loan.title}</strong>
-                            <span className="badge-tag mono" style={{ background: 'var(--cobalt-soft)', color: 'var(--cobalt)' }}>
+                      <div key={loan.id} className="game-card u-gap-6 u-p-9-11">
+                        <div className="u-row u-between u-gap-6">
+                          <div className="u-row u-gap-6">
+                            <strong className="u-fs-12">{loan.title}</strong>
+                            <span className="badge-tag mono u-bg-cobalt-soft u-c-cobalt">
                               Sisa {loan.remainingDays} hr · {loan.dailyRatePct}%/hr
                             </span>
                           </div>
                           <PriceTag amount={loan.principalRemaining} total tone="cost" size="xs" />
                         </div>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                          <span className="mono" style={{ fontSize: 10, color: 'var(--muted)' }}>
+                        <div className="u-row u-between u-gap-8 u-wrap">
+                          <span className="mono u-fs-10 u-c-muted">
                             Cicilan <PriceTag amount={dayInstallment} total suffix="per hari" size="xs" /> Bunga <PriceTag amount={dayInterest} total size="xs" />
                           </span>
                           <button
                             type="button"
-                            className={`game-btn ${canRepay ? 'success' : ''}`}
+                            className={`game-btn ${canRepay ? 'success' : ''} u-p-4-10 u-fs-10-5`}
                             disabled={!canRepay}
-                            style={{ padding: '4px 10px', fontSize: 10.5 }}
                             onClick={() => repayLoanEarly(loan.id)}
                           >
                             Lunasi <PriceTag amount={repay.totalCost} total size="xs" />
@@ -1243,7 +1144,7 @@ export function StaffFinancePanel() {
               )}
 
               {/* Loan & Bond Products Catalog */}
-              <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--muted)', textTransform: 'uppercase' }}>
+              <div className="u-fs-11 u-fw-800 u-c-muted" style={{ textTransform: 'uppercase' }}>
                 Produk Kredit Bank &amp; Obligasi
               </div>
               <div className="card-grid ws-columns">
@@ -1251,34 +1152,29 @@ export function StaffFinancePanel() {
                   const chosenAmt = selectedLoanAmt[prod.id] ?? prod.principalOptionsRp[0];
                   const quote = quoteLoanProduct(game, prod.id, chosenAmt);
                   return (
-                    <div key={prod.id} className="game-card" style={{ gap: 7, padding: '10px 11px' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <div key={prod.id} className="game-card u-gap-7" style={{ padding: '10px 11px' }}>
+                      <div className="u-row u-between u-gap-6">
+                        <div className="u-row u-gap-6">
                           <span
-                            className="badge-tag mono"
-                            style={{
-                              background: prod.id === 'talangan_darurat' ? '#fee2e2' : 'var(--cobalt-soft)',
-                              color: prod.id === 'talangan_darurat' ? 'var(--vermilion)' : 'var(--cobalt)',
-                              fontWeight: 900,
-                            }}
+                            className="badge-tag mono u-fw-900"
+                            style={{ background: prod.id === 'talangan_darurat' ? '#fee2e2' : 'var(--cobalt-soft)', color: prod.id === 'talangan_darurat' ? 'var(--vermilion)' : 'var(--cobalt)' }}
                           >
                             {prod.code}
                           </span>
-                          <strong style={{ fontSize: 12 }}>{prod.title}</strong>
+                          <strong className="u-fs-12">{prod.title}</strong>
                         </div>
-                        <span className="mono" style={{ fontSize: 10, fontWeight: 800, color: 'var(--muted)' }}>
+                        <span className="mono u-fs-10 u-fw-800 u-c-muted">
                           {prod.tenorDays} hr · {quote.effectiveDailyRatePct}%/hr
                         </span>
                       </div>
 
                       {prod.principalOptionsRp.length > 1 && (
-                        <div style={{ display: 'flex', gap: 5 }}>
+                        <div className="u-flex u-gap-5">
                           {prod.principalOptionsRp.map((amt) => (
                             <button
                               key={amt}
                               type="button"
-                              className={`game-btn ${chosenAmt === amt ? 'primary' : ''}`}
-                              style={{ padding: '3px 8px', fontSize: 10 }}
+                              className={`game-btn ${chosenAmt === amt ? 'primary' : ''} u-p-3-8 u-fs-10`}
                               onClick={() => {
                                 sfx.click();
                                 setSelectedLoanAmt((prev) => ({ ...prev, [prod.id]: amt }));
@@ -1290,9 +1186,9 @@ export function StaffFinancePanel() {
                         </div>
                       )}
 
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                      <div className="u-row u-between u-gap-6 u-wrap">
                         <PriceTag amount={quote.principalRp} total tone="profit" size="xs" />
-                        <span className="mono" style={{ fontSize: 10, color: 'var(--muted)' }}>
+                        <span className="mono u-fs-10 u-c-muted">
                           Cicilan awal <PriceTag amount={quote.day1InstallmentRp} total size="xs" /> · Bunga ~{quote.estEffectiveTotalPct}%
                         </span>
                       </div>
@@ -1319,29 +1215,29 @@ export function StaffFinancePanel() {
             const unpaidAccidents = (game.accidentIncidents ?? []).filter((a) => !a.compensationPaid);
             return (
               <div className="ws-masonry">
-                <div className="game-card highlight" style={{ gap: 6 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <strong style={{ fontSize: 12.5, color: 'var(--cobalt)' }}>
+                <div className="game-card highlight u-gap-6">
+                  <div className="u-row u-between">
+                    <strong className="u-fs-12-5 u-c-cobalt">
                       Kebijakan Kompensasi Delay &amp; Refund
                     </strong>
                     <span className="mono badge-tag" style={{ background: trustMult >= 1 ? 'var(--emerald-soft)' : 'var(--rail-orange-soft)', color: trustMult >= 1 ? 'var(--emerald)' : '#b45309' }}>
                       Kepercayaan ×{trustMult.toFixed(2)}
                     </span>
                   </div>
-                  <div style={{ fontSize: 10.5, color: 'var(--muted)' }}>
+                  <div className="u-fs-10-5 u-c-muted">
                     Kompensasi dibayar hari ini:{' '}
-                    <strong className="mono" style={{ color: 'var(--vermilion)' }}>
+                    <strong className="mono u-c-vermilion">
                       <PriceTag amount={f.todayCompensationCost ?? 0} total size="xs" />
                     </strong>
                   </div>
                 </div>
 
                 {/* Tiered Delay Compensation Settings */}
-                <div className="game-card" style={{ gap: 8 }}>
-                  <strong style={{ fontSize: 12 }}>Kompensasi Keterlambatan (Delay)</strong>
+                <div className="game-card u-gap-8">
+                  <strong className="u-fs-12">Kompensasi Keterlambatan (Delay)</strong>
 
                   <div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
+                    <div className="u-flex u-between u-fs-11">
                       <span>Delay {policy.delaySnackMinHours}–{policy.delayMealMinHours} jam (Snack &amp; Air Minum)</span>
                       <strong className="mono">Rp {policy.delaySnackCostPerPax.toLocaleString('id-ID')}/pnp</strong>
                     </div>
@@ -1359,7 +1255,7 @@ export function StaffFinancePanel() {
                   </div>
 
                   <div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
+                    <div className="u-flex u-between u-fs-11">
                       <span>Delay {policy.delayMealMinHours}–{policy.delayFullRefundMinHours} jam (Makan Berat)</span>
                       <strong className="mono">Rp {policy.delayMealCostPerPax.toLocaleString('id-ID')}/pnp</strong>
                     </div>
@@ -1376,12 +1272,11 @@ export function StaffFinancePanel() {
                     />
                   </div>
 
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11 }}>
+                  <div className="u-row u-between u-fs-11">
                     <span>Delay &gt;{policy.delayFullRefundMinHours} jam: Pengembalian Tiket Penuh (100%)</span>
                     <button
                       type="button"
-                      className={`game-btn ${policy.delayFullRefundEnabled ? 'success' : ''}`}
-                      style={{ padding: '4px 10px', fontSize: 10 }}
+                      className={`game-btn ${policy.delayFullRefundEnabled ? 'success' : ''} u-p-4-10 u-fs-10`}
                       onClick={() =>
                         updateFinancialPolicy({ delayFullRefundEnabled: !policy.delayFullRefundEnabled })
                       }
@@ -1392,18 +1287,18 @@ export function StaffFinancePanel() {
                 </div>
 
                 {/* Cancellation & Schedule-Change Refund Policy */}
-                <div className="game-card" style={{ gap: 8 }}>
-                  <strong style={{ fontSize: 12 }}>Kebijakan Refund Batal &amp; Ubah Jadwal</strong>
+                <div className="game-card u-gap-8">
+                  <strong className="u-fs-12">Kebijakan Refund Batal &amp; Ubah Jadwal</strong>
 
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11 }}>
+                  <div className="u-row u-between u-fs-11">
                     <span>Refund Pembatalan Relasi</span>
-                    <div style={{ display: 'flex', gap: 4 }}>
+                    <div className="u-flex u-gap-4">
                       {[50, 75, 100].map((pct) => (
                         <button
                           key={pct}
                           type="button"
-                          className={`game-btn ${policy.cancelRefundPct === pct ? 'primary' : ''}`}
-                          style={{ padding: '3px 9px', fontSize: 10 }}
+                          className={`game-btn ${policy.cancelRefundPct === pct ? 'primary' : ''} u-fs-10`}
+                          style={{ padding: '3px 9px' }}
                           onClick={() => updateFinancialPolicy({ cancelRefundPct: pct })}
                         >
                           {pct}%
@@ -1412,15 +1307,15 @@ export function StaffFinancePanel() {
                     </div>
                   </div>
 
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11 }}>
+                  <div className="u-row u-between u-fs-11">
                     <span>Refund Perubahan Jadwal GAPEKA</span>
-                    <div style={{ display: 'flex', gap: 4 }}>
+                    <div className="u-flex u-gap-4">
                       {[50, 75, 100].map((pct) => (
                         <button
                           key={pct}
                           type="button"
-                          className={`game-btn ${policy.scheduleChangeRefundPct === pct ? 'primary' : ''}`}
-                          style={{ padding: '3px 9px', fontSize: 10 }}
+                          className={`game-btn ${policy.scheduleChangeRefundPct === pct ? 'primary' : ''} u-fs-10`}
+                          style={{ padding: '3px 9px' }}
                           onClick={() => updateFinancialPolicy({ scheduleChangeRefundPct: pct })}
                         >
                           {pct}%
@@ -1430,7 +1325,7 @@ export function StaffFinancePanel() {
                   </div>
 
                   <div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
+                    <div className="u-flex u-between u-fs-11">
                       <span>Santunan Kematian Kecelakaan</span>
                       <PriceTag amount={policy.accidentCompensationPerVictim} total suffix="per korban" size="xs" />
                     </div>
@@ -1450,34 +1345,25 @@ export function StaffFinancePanel() {
 
                 {/* Active Unpaid Accident Fatality Compensations */}
                 {unpaidAccidents.length > 0 && (
-                  <div className="game-card" style={{ borderColor: 'var(--vermilion)', background: 'var(--vermilion-soft)', gap: 7 }}>
-                    <strong style={{ fontSize: 12, color: 'var(--vermilion)' }}>
+                  <div className="game-card u-bg-vermilion-soft u-gap-7" style={{ borderColor: 'var(--vermilion)' }}>
+                    <strong className="u-fs-12 u-c-vermilion">
                       Santunan Korban Kecelakaan Tertunda ({unpaidAccidents.length})
                     </strong>
                     {unpaidAccidents.map((acc) => {
                       const cost = acc.totalCasualties * policy.accidentCompensationPerVictim;
                       return (
                         <div
+                          className="u-row u-between u-gap-8 u-p-6-8 u-r-10"
                           key={acc.id}
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            gap: 8,
-                            padding: '6px 8px',
-                            borderRadius: 10,
-                            background: '#ffffff',
-                            border: '1px solid rgba(200,30,43,0.25)',
-                          }}
+                          style={{ background: '#ffffff', border: '1px solid rgba(200,30,43,0.25)' }}
                         >
-                          <div style={{ fontSize: 10.5 }}>
+                          <div className="u-fs-10-5">
                             <strong>{acc.trainName}</strong> ({acc.totalCasualties} korban · masinis{' '}
                             {acc.driverSurvived ? 'selamat' : 'gugur'})
                           </div>
                           <button
                             type="button"
-                            className="game-btn danger"
-                            style={{ padding: '4px 9px', fontSize: 10, flexShrink: 0 }}
+                            className="game-btn danger u-p-4-9 u-fs-10 u-shrink-0"
                             disabled={game.cash < cost}
                             onClick={() => payAccidentCompensation(acc.id)}
                           >
@@ -1495,18 +1381,13 @@ export function StaffFinancePanel() {
           {tab === 'staff' && (
             <div className="ws-masonry">
               <div className="game-card highlight">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                  <span style={{ fontSize: 11, fontWeight: 800, color: 'var(--muted)' }}>
+                <div className="u-row u-between u-gap-6">
+                  <span className="u-fs-11 u-fw-800 u-c-muted">
                     KUOTA KRU <PriceTag amount={12_000_000} suffix="per orang" size="xs" />
                   </span>
                   <span
-                    className="badge-tag"
-                    style={{
-                      background: 'var(--emerald-soft)',
-                      color: 'var(--emerald)',
-                      border: '1px solid var(--emerald)',
-                      fontSize: 9,
-                    }}
+                    className="badge-tag u-bg-emerald-soft u-c-emerald u-fs-9"
+                    style={{ border: '1px solid var(--emerald)' }}
                   >
                     AUTO
                   </span>
@@ -1517,39 +1398,31 @@ export function StaffFinancePanel() {
                   const short = count < needed;
                   return (
                     <div
+                      className="u-row u-between u-p-7-9"
                       key={r.key}
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        padding: '7px 9px',
-                        background: short ? 'var(--vermilion-soft)' : 'var(--surface)',
-                        border: `1px solid ${short ? 'var(--vermilion)' : 'var(--rule-soft)'}`,
-                      }}
+                      style={{ background: short ? 'var(--vermilion-soft)' : 'var(--surface)', border: `1px solid ${short ? 'var(--vermilion)' : 'var(--rule-soft)'}` }}
                     >
                       <div>
-                        <div style={{ fontSize: 12, fontWeight: 800 }}>{r.label}</div>
-                        <div className="mono" style={{ fontSize: 10, color: short ? 'var(--vermilion)' : 'var(--muted)' }}>
+                        <div className="u-fs-12 u-fw-800">{r.label}</div>
+                        <div className="mono u-fs-10" style={{ color: short ? 'var(--vermilion)' : 'var(--muted)' }}>
                           Min {needed}
                         </div>
                       </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <div className="u-row u-gap-6">
                         <button
                           type="button"
-                          className="game-btn"
-                          style={{ padding: '4px 9px' }}
+                          className="game-btn u-p-4-9"
                           disabled={count <= needed}
                           onClick={() => adjustStaff(r.key, -1)}
                         >
                           -
                         </button>
-                        <span className="mono" style={{ minWidth: 22, textAlign: 'center', fontWeight: 800 }}>
+                        <span className="mono u-text-center u-fw-800" style={{ minWidth: 22 }}>
                           {count}
                         </span>
                         <button
                           type="button"
-                          className="game-btn primary"
-                          style={{ padding: '4px 9px' }}
+                          className="game-btn primary u-p-4-9"
                           disabled={game.cash < 12_000_000}
                           onClick={() => adjustStaff(r.key, 1)}
                         >
@@ -1562,12 +1435,12 @@ export function StaffFinancePanel() {
               </div>
 
               <div className="game-card">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 800 }}>
+                <div className="u-row u-between">
+                  <span className="u-row u-gap-6 u-fs-12 u-fw-800">
                     <Smile size={14} color={game.staff.morale < 55 ? 'var(--vermilion)' : 'var(--emerald)'} />
                     Moral {game.staff.morale}%
                   </span>
-                  <span className="mono" style={{ fontSize: 11, color: 'var(--cobalt)', fontWeight: 800 }}>
+                  <span className="mono u-fs-11 u-c-cobalt u-fw-800">
                     <PriceTag amount={dailyPayroll} total suffix="per hari" size="xs" />
                   </span>
                 </div>
@@ -1582,7 +1455,7 @@ export function StaffFinancePanel() {
                 </div>
 
                 <div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
+                  <div className="u-flex u-between u-fs-11">
                     <span>Gaji</span>
                     <strong className="mono">{Math.round(game.staff.salaryMultiplier * 100)}%</strong>
                   </div>
@@ -1600,7 +1473,7 @@ export function StaffFinancePanel() {
                 </div>
 
                 <div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
+                  <div className="u-flex u-between u-fs-11">
                     <span>Pelatihan</span>
                     <strong className="mono">Lv.{game.staff.trainingLevel}/5</strong>
                   </div>
@@ -1618,11 +1491,11 @@ export function StaffFinancePanel() {
                 </div>
               </div>
 
-              <div className="game-card" style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ fontSize: 11.5, fontWeight: 750, color: 'var(--muted)' }}>
+              <div className="game-card u-between u-items-center" style={{ flexDirection: 'row' }}>
+                <span className="u-fs-11-5 u-c-muted" style={{ fontWeight: 750 }}>
                   Akumulasi Pendapatan
                 </span>
-                <span className="mono" style={{ fontSize: 13, fontWeight: 800, color: 'var(--cobalt)' }}>
+                <span className="mono u-fs-13 u-fw-800 u-c-cobalt">
                   <PriceTag amount={f.lifetimeRevenue} total size="xs" />
                 </span>
               </div>

@@ -36,12 +36,12 @@ export function BogieIllustrationSvg({
 
   return (
     <svg
+      className="u-block u-shrink-0"
       width={width}
       height={height}
       viewBox="0 0 120 56"
       role="img"
       aria-label={`Ilustrasi ${bogieId}`}
-      style={{ display: 'block', flexShrink: 0 }}
     >
       {/* Rail track line */}
       <rect x="4" y="48" width="112" height="3" rx="1" fill="#475569" />
@@ -172,12 +172,12 @@ export function SeatFloorplanSvg({
 
   return (
     <svg
+      className="u-block u-shrink-0"
       width={width}
       height={height}
       viewBox="0 0 140 58"
       role="img"
       aria-label={`Denah kursi ${spec.name}`}
-      style={{ display: 'block', flexShrink: 0 }}
     >
       {/* Coach body shell */}
       <rect x="3" y="4" width="134" height="50" rx="7" fill="#f8fafc" stroke="#64748b" strokeWidth="1.6" />
@@ -266,12 +266,12 @@ export function FacilityIllustrationSvg({
 }) {
   return (
     <svg
+      className="u-block u-shrink-0"
       width={size}
       height={size}
       viewBox="0 0 48 48"
       role="img"
       aria-label={`Ilustrasi fasilitas ${facilityId}`}
-      style={{ display: 'block', flexShrink: 0 }}
     >
       <rect x="2" y="2" width="44" height="44" rx="9" fill="#f1f5f9" stroke="#cbd5e1" strokeWidth="1.5" />
 
@@ -386,12 +386,13 @@ export function LiveryCoachPreviewSvg({
 
   return (
     <svg
+      className="u-block u-w-full"
       width={width}
       height={height}
       viewBox="0 0 360 110"
       role="img"
       aria-label={`Pratinjau livery gerbong ${trainmark}`}
-      style={{ display: 'block', width: '100%', height: 'auto' }}
+      style={{ height: 'auto' }}
     >
       <defs>
         <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">

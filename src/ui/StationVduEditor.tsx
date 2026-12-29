@@ -3527,13 +3527,13 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                       <div className="te-card-body">
                         {resolvedLayout.variant === 'manggarai_multilevel' && (
                           <div className="te-compact-row">
-                            <span style={{ fontSize: 11, fontWeight: 700 }}>
+                            <span className="u-fs-11 u-fw-700">
                               Ramp GMR→LT.1
                             </span>
                             <button
                               type="button"
-                              className={isManggaraiRampActive ? 'te-btn-danger' : 'te-btn-primary'}
-                              style={{ flex: 'none', padding: '4px 9px', fontSize: 10.5 }}
+                              className={`${isManggaraiRampActive ? 'te-btn-danger' : 'te-btn-primary'} u-p-4-9 u-fs-10-5`}
+                              style={{ flex: 'none' }}
                               onClick={() =>
                                 mutateLayout((draft) => ({
                                   ...draft,
@@ -3619,7 +3619,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                         {station.isDepotOnly && (
                           <div className="te-field">
                             <span>Jalur Akses Depo</span>
-                            <div className="te-seg-control" style={{ gridTemplateColumns: '1fr 1fr' }}>
+                            <div className="te-seg-control u-cols-2">
                               <button
                                 type="button"
                                 className={!depotMainlineIsDouble ? 'active' : ''}
@@ -3691,7 +3691,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
 
                         <div className="te-field">
                           <span>Sisi Depo</span>
-                          <div className="te-seg-control" style={{ gridTemplateColumns: '1fr 1fr' }}>
+                          <div className="te-seg-control u-cols-2">
                             <button
                               type="button"
                               className={(currentDepot?.side ?? 'bottom') === 'top' ? 'active' : ''}
@@ -3789,7 +3789,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                           </div>
                           <div className="te-action-row">
                             <select
-                              style={{ flex: 1, minWidth: 0 }}
+                              className="u-flex-1 u-min-w-0"
                               value={transferTargetId}
                               onChange={(e) => setTransferTargetId(e.target.value)}
                             >

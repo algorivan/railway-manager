@@ -29,6 +29,15 @@
   --emerald-soft: #eaf8ee;
   --amber: #ec7d00;
   --amber-soft: #fff4e5;
+  --amber-ink: #b45309;
+  --amber-strong: #d97706;
+  --teal-ink: #0f766e;
+  --sky-ink: #0369a1;
+  --slate-ink: #334155;
+  --violet: #7c3aed;
+  --violet-ink: #6d28d9;
+  --violet-soft: #ede9fe;
+  --white: #ffffff;
   --shadow-card: 0 8px 26px rgba(0, 52, 92, 0.055), 0 2px 6px rgba(15, 23, 42, 0.025);
   --shadow-float: 0 14px 36px rgba(0, 52, 92, 0.12), 0 3px 10px rgba(15, 23, 42, 0.045);
   --safe-top: env(safe-area-inset-top, 0px);

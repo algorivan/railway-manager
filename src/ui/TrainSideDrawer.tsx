@@ -729,8 +729,7 @@ export function TrainsetEditor({
       <div className="tsd-control-row">
         <button
           type="button"
-          className="game-btn"
-          style={{ flex: 1 }}
+          className="game-btn u-flex-1"
           onClick={() => {
             sfx.click();
             onClose();
@@ -740,8 +739,7 @@ export function TrainsetEditor({
         </button>
         <button
           type="submit"
-          className="game-btn primary"
-          style={{ flex: 1 }}
+          className="game-btn primary u-flex-1"
           disabled={!canSave}
         >
           <Check size={11} /> Simpan
@@ -959,37 +957,20 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
           const canAfford = game.cash >= dupCost.cashCost;
           return (
             <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                gap: 6,
-                flexWrap: 'wrap',
-                marginTop: 6,
-                padding: '6px 8px',
-                background: 'var(--surface-alt)',
-                border: '1px solid var(--cobalt)',
-                borderRadius: 8,
-              }}
+              className="u-row u-between u-gap-6 u-wrap u-mt-6 u-p-6-8 u-bg-surface-alt u-r-8"
+              style={{ border: '1px solid var(--cobalt)' }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+              <div className="u-row u-gap-5">
                 <div
+                  className="u-iflex u-items-center u-gap-2 u-p-2 u-bg-surface"
                   role="group"
                   aria-label="Jumlah duplikat trainset"
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 2,
-                    padding: 2,
-                    background: 'var(--surface)',
-                    border: '1px solid var(--rule)',
-                    borderRadius: 6,
-                  }}
+                  style={{ border: '1px solid var(--rule)', borderRadius: 6 }}
                 >
                   <button
                     type="button"
-                    className="game-btn"
-                    style={{ padding: '2px 5px', minHeight: 22 }}
+                    className="game-btn u-p-2-5"
+                    style={{ minHeight: 22 }}
                     aria-label="Kurangi jumlah duplikat"
                     disabled={dupQty <= 1}
                     onClick={() => {
@@ -999,13 +980,13 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
                   >
                     <Minus size={10} />
                   </button>
-                  <span className="mono" style={{ minWidth: 22, textAlign: 'center', fontSize: 10.5, fontWeight: 800 }}>
+                  <span className="mono u-text-center u-fs-10-5 u-fw-800" style={{ minWidth: 22 }}>
                     {dupQty}×
                   </span>
                   <button
                     type="button"
-                    className="game-btn"
-                    style={{ padding: '2px 5px', minHeight: 22 }}
+                    className="game-btn u-p-2-5"
+                    style={{ minHeight: 22 }}
                     aria-label="Tambah jumlah duplikat"
                     disabled={dupQty >= 10}
                     onClick={() => {
@@ -1025,8 +1006,7 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
               </div>
               <button
                 type="button"
-                className="game-btn primary"
-                style={{ padding: '4px 8px', fontSize: 10 }}
+                className="game-btn primary u-p-4-8 u-fs-10"
                 disabled={dupHasLocked || !canAfford}
                 onClick={() => {
                   const created = duplicateTrainset(train.id, dupQty);
@@ -1134,7 +1114,7 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
         {train.activeShuntRun && (
           <div className="tsd-status-row">
             <span>Langsir</span>
-            <strong className="mono" style={{ color: '#0369a1' }}>
+            <strong className="mono u-c-sky-ink">
               {telemetry.trackConditionLabel} · {telemetry.effectiveSpeedKmh} km/j
             </strong>
           </div>
@@ -1311,21 +1291,13 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
           />
           {seats.isElectricEmu ? (
             <div
-              className="ops-inset"
-              style={{
-                flex: 1,
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'center',
-                gap: 4,
-                padding: '10px 12px',
-                background: 'var(--surface-tint-blue)',
-              }}
+              className="ops-inset u-col u-flex-1 u-justify-center u-gap-4 u-p-10-12"
+              style={{ background: 'var(--surface-tint-blue)' }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, fontWeight: 600, color: 'var(--cobalt)' }}>
+              <div className="u-row u-gap-5 u-fs-11 u-fw-600 u-c-cobalt">
                 <Zap size={13} /> LAA 1500V DC
               </div>
-              <div className="mono" style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--ink)' }}>
+              <div className="mono u-fs-12-5 u-fw-600 u-c-ink">
                 SF{1 + train.carriageSpecIds.length} · Listrik
               </div>
             </div>
@@ -1358,24 +1330,24 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
               return (
                 <>
                   <div className="tsd-pax-head">
-                    <h3 style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                    <h3 className="u-iflex u-items-center u-gap-5">
                       {comm ? <FreightCommodityIcon commodityId={comm.id} size={14} /> : null}
                       Muatan Kargo
                     </h3>
-                    <span className="tsd-pax-total mono" style={{ color: '#b45309' }}>
+                    <span className="tsd-pax-total mono u-c-amber-ink">
                       {curTons}/{capTons} t
                     </span>
                   </div>
                   <div className="tsd-occ-bar-track is-lg" aria-hidden="true">
                     <div
-                      className="tsd-occ-bar-fill"
-                      style={{ width: `${cargoPct}%`, background: '#d97706' }}
+                      className="tsd-occ-bar-fill u-bg-amber-strong"
+                      style={{ width: `${cargoPct}%` }}
                     />
                   </div>
                   <div className="tsd-freight-chips mono">
                     <span>{comm?.shortName ?? 'Kosong'}</span>
                     {train.secondaryLocoSpecId && (
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                      <span className="u-iflex u-items-center u-gap-3">
                         <DoubleTractionIcon size={11} /> 2× Loko
                       </span>
                     )}
@@ -1591,22 +1563,22 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
               {showDisturbance && (
                 <div className="tsd-ppka-disturbance">
                   <div className="tsd-ppka-head">
-                    <span className="mono" style={{ fontSize: 9.5, fontWeight: 800, color: 'var(--vermilion)' }}>
+                    <span className="mono u-fs-9-5 u-fw-800 u-c-vermilion">
                       {train.status === 'breakdown' ? 'Penanganan BLB' : 'Penanganan Gangguan'}
                     </span>
                     {est && (
-                      <span className="mono" style={{ fontSize: 9, color: 'var(--ink)', fontWeight: 700 }}>
+                      <span className="mono u-fs-9 u-c-ink u-fw-700">
                         {est.rescueUnit.code} · ~{est.etaMin}m · <PriceTag amount={est.dispatchFee} size="xs" />
                       </span>
                     )}
                   </div>
                   {train.blbSummary && (
-                    <div style={{ fontSize: 9.5, color: 'var(--ink)', lineHeight: 1.3 }}>
+                    <div className="u-fs-9-5 u-c-ink" style={{ lineHeight: 1.3 }}>
                       {train.blbSummary}
                     </div>
                   )}
                   {assignedRu && assignedRu.status !== 'standby' && (
-                    <div className="mono" style={{ fontSize: 9.5, color: 'var(--ink)', fontWeight: 700 }}>
+                    <div className="mono u-fs-9-5 u-c-ink u-fw-700">
                       {assignedRu.code}:{' '}
                       {assignedRu.status === 'recovering'
                         ? `Evakuasi (~${Math.max(1, Math.ceil(assignedRu.timerSimSec / 60))} mnt)`
@@ -1788,25 +1760,16 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
 
               {showLocoSwap && (
                 <div
-                  style={{
-                    padding: '7px 9px',
-                    borderRadius: 10,
-                    background: 'var(--rail-orange-soft)',
-                    border: '1px solid var(--rail-orange)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 8,
-                  }}
+                  className="u-row u-p-7-9 u-r-10 u-between u-gap-8"
+                  style={{ background: 'var(--rail-orange-soft)', border: '1px solid var(--rail-orange)' }}
                 >
-                  <span className="mono" style={{ fontSize: 9.5, fontWeight: 800, color: '#b45309' }}>
+                  <span className="mono u-fs-9-5 u-fw-800 u-c-amber-ink">
                     Loko {terminusSt?.code ?? terminusId}
                   </span>
                   {!readySpareLocoId ? (
                     <button
                       type="button"
-                      className="game-btn primary"
-                      style={{ fontSize: 9.5, padding: '4px 9px' }}
+                      className="game-btn primary u-fs-9-5 u-p-4-9"
                       onClick={() => deployLocoToStationDepot(train.locoSpecId, terminusId)}
                     >
                       1. Taruh {LOCO_CATALOG[train.locoSpecId]?.code ?? train.locoSpecId}
@@ -1814,8 +1777,7 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
                   ) : (
                     <button
                       type="button"
-                      className="game-btn success"
-                      style={{ fontSize: 9.5, padding: '4px 9px' }}
+                      className="game-btn success u-fs-9-5 u-p-4-9"
                       onClick={() => swapTrainsetLocoAtTerminus(train.id, readySpareLocoId)}
                     >
                       2. Ganti {LOCO_CATALOG[readySpareLocoId]?.code ?? readySpareLocoId}
@@ -1843,8 +1805,8 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
                 </div>
                 <button
                   type="button"
-                  className="game-btn primary"
-                  style={{ fontSize: 10.5, padding: '5px 12px' }}
+                  className="game-btn primary u-fs-10-5"
+                  style={{ padding: '5px 12px' }}
                   onClick={() => {
                     sfx.click();
                     openDiningHub();
@@ -2233,8 +2195,7 @@ function RescueTrainDetails({ game, rescueUnit }: { game: GameState; rescueUnit:
             <div className="tsd-control-row">
               <button
                 type="button"
-                className="game-btn"
-                style={{ flex: 1 }}
+                className="game-btn u-flex-1"
                 onClick={() => {
                   sfx.click();
                   setEditDraft(null);
@@ -2242,7 +2203,7 @@ function RescueTrainDetails({ game, rescueUnit }: { game: GameState; rescueUnit:
               >
                 Batal
               </button>
-              <button type="submit" className="game-btn primary" style={{ flex: 1 }}>
+              <button type="submit" className="game-btn primary u-flex-1">
                 <Check size={11} /> Simpan
               </button>
             </div>
@@ -2325,7 +2286,7 @@ function RescueTrainDetails({ game, rescueUnit }: { game: GameState; rescueUnit:
               </button>
             )}
             {targetHazard && (
-              <span className="mono" style={{ fontSize: 10, color: 'var(--muted)' }}>
+              <span className="mono u-fs-10 u-c-muted">
                 Normalisasi jalur: {targetHazard.title}
               </span>
             )}
@@ -2344,8 +2305,8 @@ function RescueTrainDetails({ game, rescueUnit }: { game: GameState; rescueUnit:
             </div>
             <div className="meter-track" style={{ height: 6 }}>
               <div
-                className="meter-fill"
-                style={{ width: `${Math.max(4, missionProgressPct)}%`, background: '#d97706' }}
+                className="meter-fill u-bg-amber-strong"
+                style={{ width: `${Math.max(4, missionProgressPct)}%` }}
               />
             </div>
             {targetTrain && rescueUnit.status === 'en_route' && (

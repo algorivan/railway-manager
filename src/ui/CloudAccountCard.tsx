@@ -106,8 +106,7 @@ export function CloudAccountCard({
           <div className="cloud-account-actions">
             <button
               type="button"
-              className="game-btn primary"
-              style={{ padding: '5px 9px', fontSize: 10.5 }}
+              className="game-btn primary u-p-5-9 u-fs-10-5"
               disabled={busy}
               onClick={() => {
                 sfx.click();
@@ -119,8 +118,7 @@ export function CloudAccountCard({
             </button>
             <button
               type="button"
-              className="game-btn"
-              style={{ padding: '5px 8px', fontSize: 10.5 }}
+              className="game-btn u-p-5-8 u-fs-10-5"
               disabled={busy}
               onClick={() => {
                 sfx.click();
@@ -154,8 +152,7 @@ export function CloudAccountCard({
         <div className="cloud-account-actions">
           <button
             type="button"
-            className="game-btn primary"
-            style={{ padding: '6px 10px', fontSize: 10.5 }}
+            className="game-btn primary u-p-6-10 u-fs-10-5"
             disabled={busy}
             onClick={() => {
               sfx.click();
@@ -167,8 +164,7 @@ export function CloudAccountCard({
           </button>
           <button
             type="button"
-            className="game-btn"
-            style={{ padding: '6px 10px', fontSize: 10.5 }}
+            className="game-btn u-p-6-10 u-fs-10-5"
             disabled={busy}
             onClick={() => {
               sfx.click();
@@ -241,16 +237,15 @@ export function CloudAccountCard({
           <div className="cloud-auth-submit-row">
             <button
               type="button"
-              className="game-btn"
-              style={{ padding: '6px 10px', fontSize: 10.5 }}
+              className="game-btn u-p-6-10 u-fs-10-5"
               onClick={() => setShowEmailForm(false)}
             >
               Batal
             </button>
             <button
               type="submit"
-              className="game-btn primary"
-              style={{ padding: '6px 12px', fontSize: 10.5 }}
+              className="game-btn primary u-fs-10-5"
+              style={{ padding: '6px 12px' }}
               disabled={busy || !email.trim() || password.length < 6}
             >
               {busy ? (

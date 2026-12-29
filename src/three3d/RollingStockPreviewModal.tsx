@@ -122,8 +122,7 @@ export function RollingStockPreviewModal({
         <div className="rsp-groups">
           <button
             type="button"
-            className={`game-btn ${groupFilter === 'all' ? 'primary' : ''}`}
-            style={{ fontSize: 9.5, padding: '3px 7px' }}
+            className={`game-btn ${groupFilter === 'all' ? 'primary' : ''} u-fs-9-5 u-p-3-7`}
             onClick={() => setGroupFilter('all')}
           >
             Semua (25)
@@ -132,8 +131,7 @@ export function RollingStockPreviewModal({
             <button
               key={g.id}
               type="button"
-              className={`game-btn ${groupFilter === g.id ? 'primary' : ''}`}
-              style={{ fontSize: 9.5, padding: '3px 7px' }}
+              className={`game-btn ${groupFilter === g.id ? 'primary' : ''} u-fs-9-5 u-p-3-7`}
               onClick={() => setGroupFilter(g.id)}
             >
               {g.shortLabel}
@@ -146,30 +144,21 @@ export function RollingStockPreviewModal({
             const itemUnlocked = unlockedNodes ? unlockedNodes.has(item.rdNodeId) : true;
             return (
               <button
+                className="u-col u-text-left u-p-6-8 u-pointer u-gap-2"
                 key={item.id}
                 type="button"
                 onClick={() => handleSelectVariant(item.id)}
-                style={{
-                  textAlign: 'left',
-                  padding: '6px 8px',
-                  borderRadius: 7,
-                  border: active ? '1.5px solid #0284c7' : '1px solid #cbd5e1',
-                  background: active ? '#e0f2fe' : '#ffffff',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 2,
-                }}
+                style={{ borderRadius: 7, border: active ? '1.5px solid #0284c7' : '1px solid #cbd5e1', background: active ? '#e0f2fe' : '#ffffff' }}
               >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
-                  <strong style={{ fontSize: 11, color: '#0f172a' }}>
+                <div className="u-row u-between u-gap-4">
+                  <strong className="u-fs-11" style={{ color: '#0f172a' }}>
                     #{String(item.plateNo).padStart(2, '0')} {item.code}
                   </strong>
                   {unlockedNodes && (
                     itemUnlocked ? <CheckCircle2 size={11} color="#16a34a" /> : <Lock size={11} color="#64748b" />
                   )}
                 </div>
-                <span className="mono" style={{ fontSize: 9.5, color: '#475569' }}>
+                <span className="mono u-fs-9-5" style={{ color: '#475569' }}>
                   {item.referenceUnitCode} · {item.dimensionsM.length.toFixed(1)}m
                 </span>
               </button>
@@ -187,8 +176,7 @@ export function RollingStockPreviewModal({
               <button
                 key={p.id}
                 type="button"
-                className={`game-btn ${cameraPreset === p.id ? 'primary' : ''}`}
-                style={{ fontSize: 10, padding: '4px 8px' }}
+                className={`game-btn ${cameraPreset === p.id ? 'primary' : ''} u-fs-10 u-p-4-8`}
                 onClick={() => {
                   sfx.click();
                   setCameraPreset(p.id);
@@ -199,11 +187,10 @@ export function RollingStockPreviewModal({
               </button>
             ))}
           </div>
-          <div style={{ display: 'flex', gap: 4 }}>
+          <div className="u-flex u-gap-4">
             <button
               type="button"
-              className={`game-btn ${showGrid ? 'primary' : ''}`}
-              style={{ fontSize: 10, padding: '4px 8px' }}
+              className={`game-btn ${showGrid ? 'primary' : ''} u-fs-10 u-p-4-8`}
               onClick={() => setShowGrid((v) => !v)}
               title="Tampilkan / sembunyikan grid & rel acuan 1.067 mm"
             >
@@ -211,8 +198,7 @@ export function RollingStockPreviewModal({
             </button>
             <button
               type="button"
-              className="game-btn"
-              style={{ fontSize: 10, padding: '4px 8px' }}
+              className="game-btn u-fs-10 u-p-4-8"
               onClick={() => setResetToken((n) => n + 1)}
               title="Reset posisi kamera aktif"
             >
@@ -225,7 +211,7 @@ export function RollingStockPreviewModal({
         <div className="rsp-canvas">
           <Suspense
             fallback={
-              <div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', fontSize: 12, color: '#334155' }}>
+              <div className="u-grid u-fs-12 u-c-slate-ink" style={{ position: 'absolute', inset: 0, placeItems: 'center' }}>
                 Menyiapkan Engine Three.js...
               </div>
             }
@@ -249,34 +235,16 @@ export function RollingStockPreviewModal({
 
           {loadState.loading && (
             <div
-              style={{
-                position: 'absolute',
-                top: 12,
-                left: 12,
-                background: 'rgba(15,23,42,0.84)',
-                color: '#f8fafc',
-                padding: '6px 10px',
-                borderRadius: 8,
-                fontSize: 11,
-              }}
+              className="u-p-6-10 u-r-8 u-fs-11"
+              style={{ position: 'absolute', top: 12, left: 12, background: 'rgba(15,23,42,0.84)', color: '#f8fafc' }}
             >
               Memuat GLB {variant.id}...
             </div>
           )}
           {loadState.error && (
             <div
-              style={{
-                position: 'absolute',
-                top: 12,
-                left: 12,
-                right: 12,
-                background: '#fee2e2',
-                color: '#991b1b',
-                padding: '8px 12px',
-                borderRadius: 8,
-                border: '1px solid #fca5a5',
-                fontSize: 11,
-              }}
+              className="u-r-8 u-fs-11"
+              style={{ position: 'absolute', top: 12, left: 12, right: 12, background: '#fee2e2', color: '#991b1b', padding: '8px 12px', border: '1px solid #fca5a5' }}
             >
               Gagal memuat {variant.modelPath}: {loadState.error}
             </div>
@@ -284,18 +252,8 @@ export function RollingStockPreviewModal({
 
           {/* Orientation Legend Pill */}
           <div
-            className="mono"
-            style={{
-              position: 'absolute',
-              bottom: 10,
-              left: 10,
-              background: 'rgba(15,23,42,0.75)',
-              color: '#e2e8f0',
-              padding: '4px 8px',
-              borderRadius: 6,
-              fontSize: 9.5,
-              pointerEvents: 'none',
-            }}
+            className="mono u-p-4-8 u-fs-9-5"
+            style={{ position: 'absolute', bottom: 10, left: 10, background: 'rgba(15,23,42,0.75)', color: '#e2e8f0', borderRadius: 6, pointerEvents: 'none' }}
           >
             Seret: Orbit · Scroll/Pinch: Zoom · Ujung A = Depan (+Z) · {triCount.toLocaleString()} tris · {discoveredMeshes.length} mesh
           </div>
@@ -307,16 +265,16 @@ export function RollingStockPreviewModal({
         {page && (
           <div>
             <strong className="rsp-name">{variant.code}</strong>
-            <div className="mono" style={{ fontSize: 10.5, color: '#475569' }}>
+            <div className="mono u-fs-10-5" style={{ color: '#475569' }}>
               {variant.referenceUnitCode} · {variant.era}
             </div>
           </div>
         )}
         <div>
-          <div style={{ fontSize: 10.5, fontWeight: 800, color: '#334155', marginBottom: 6, display: 'flex', alignItems: 'center', gap: 5 }}>
+          <div className="u-row u-fs-10-5 u-fw-800 u-c-slate-ink u-gap-5" style={{ marginBottom: 6 }}>
             <Layers size={13} /> TAMPILAN KOMPONEN
           </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+          <div className="u-col u-gap-5">
             {[
               { label: 'Atap (Roof & HVAC)', value: showRoof, toggle: () => setShowRoof((v) => !v) },
               { label: 'Underframe & Tangki', value: showUnderframe, toggle: () => setShowUnderframe((v) => !v) },
@@ -325,8 +283,7 @@ export function RollingStockPreviewModal({
               <button
                 key={row.label}
                 type="button"
-                className={`game-btn ${row.value ? 'primary' : ''}`}
-                style={{ justifyContent: 'space-between', fontSize: 10.5, padding: '5px 8px' }}
+                className={`game-btn ${row.value ? 'primary' : ''} u-between u-fs-10-5 u-p-5-8`}
                 onClick={row.toggle}
               >
                 <span>{row.label}</span>
@@ -337,13 +294,13 @@ export function RollingStockPreviewModal({
         </div>
 
         <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: 8 }}>
-          <div style={{ fontSize: 10.5, fontWeight: 800, color: '#334155', marginBottom: 4 }}>
+          <div className="u-fs-10-5 u-fw-800 u-c-slate-ink u-mb-4">
             SPESIFIKASI & ACUAN
           </div>
-          <p style={{ fontSize: 10.5, color: '#334155', margin: '0 0 6px', lineHeight: 1.4 }}>
+          <p className="u-fs-10-5 u-c-slate-ink" style={{ margin: '0 0 6px', lineHeight: 1.4 }}>
             {variant.liveryDesc}
           </p>
-          <div className="mono" style={{ fontSize: 9.5, color: '#475569', display: 'flex', flexDirection: 'column', gap: 3 }}>
+          <div className="mono u-col u-fs-9-5 u-gap-3" style={{ color: '#475569' }}>
             <div><strong>Dimensi Gim:</strong> {variant.dimensionsM.length}m × {variant.dimensionsM.width}m × {variant.dimensionsM.height}m</div>
             <div><strong>Pivot Bogie:</strong> ±{variant.dimensionsM.bogiePivot} m</div>
             <div><strong>Acuan Asli:</strong> {variant.sourcedDimensionsNote}</div>
@@ -352,10 +309,10 @@ export function RollingStockPreviewModal({
         </div>
 
         <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: 8 }}>
-          <div style={{ fontSize: 10.5, fontWeight: 800, color: '#334155', marginBottom: 5 }}>
+          <div className="u-fs-10-5 u-fw-800 u-c-slate-ink" style={{ marginBottom: 5 }}>
             MESH MODEL GLB ({discoveredMeshes.length})
           </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 3, maxHeight: 220, overflowY: 'auto' }}>
+          <div className="u-col u-gap-3 u-scroll-y" style={{ maxHeight: 220 }}>
             {discoveredMeshes.map((mName) => {
               const cat = classifyRollingStockMesh(mName);
               const hidden =
@@ -368,21 +325,10 @@ export function RollingStockPreviewModal({
                   key={mName}
                   type="button"
                   onClick={() => toggleSingleMesh(mName)}
-                  className="mono"
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    padding: '3px 6px',
-                    fontSize: 9.5,
-                    borderRadius: 5,
-                    border: '1px solid #e2e8f0',
-                    background: hidden ? '#f1f5f9' : '#f8fafc',
-                    color: hidden ? '#94a3b8' : '#0f172a',
-                    cursor: 'pointer',
-                  }}
+                  className="mono u-row u-between u-p-3-6 u-fs-9-5 u-pointer"
+                  style={{ borderRadius: 5, border: '1px solid #e2e8f0', background: hidden ? '#f1f5f9' : '#f8fafc', color: hidden ? '#94a3b8' : '#0f172a' }}
                 >
-                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{mName}</span>
+                  <span className="u-truncate">{mName}</span>
                   {hidden ? <EyeOff size={11} /> : <Eye size={11} color="#0284c7" />}
                 </button>
               );
@@ -397,72 +343,40 @@ export function RollingStockPreviewModal({
 
   return (
     <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 90,
-        background: 'rgba(15, 23, 42, 0.86)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: standalone ? 0 : 12,
-      }}
+      className="u-row u-justify-center"
+      style={{ position: 'fixed', inset: 0, zIndex: 90, background: 'rgba(15, 23, 42, 0.86)', padding: standalone ? 0 : 12 }}
       role="dialog"
       aria-modal="true"
       aria-label="Inspeksi 3D Rolling Stock Non-KRL Indonesia"
     >
       <div
-        style={{
-          width: standalone ? '100vw' : 'min(1260px, 100%)',
-          height: standalone ? '100vh' : 'min(820px, 95vh)',
-          background: '#f8fafc',
-          color: '#0f172a',
-          borderRadius: standalone ? 0 : 14,
-          border: standalone ? 'none' : '1px solid #cbd5e1',
-          boxShadow: '0 24px 60px rgba(15, 23, 42, 0.45)',
-          display: 'flex',
-          flexDirection: 'column',
-          overflow: 'hidden',
-        }}
+        className="u-col u-clip"
+        style={{ width: standalone ? '100vw' : 'min(1260px, 100%)', height: standalone ? '100vh' : 'min(820px, 95vh)', background: '#f8fafc', color: '#0f172a', borderRadius: standalone ? 0 : 14, border: standalone ? 'none' : '1px solid #cbd5e1', boxShadow: '0 24px 60px rgba(15, 23, 42, 0.45)' }}
       >
         {/* Top Inspector Bar */}
         <header
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 10,
-            padding: '10px 14px',
-            background: '#0f172a',
-            color: '#f8fafc',
-            flexShrink: 0,
-          }}
+          className="u-row u-between u-gap-10 u-shrink-0"
+          style={{ padding: '10px 14px', background: '#0f172a', color: '#f8fafc' }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+          <div className="u-row u-gap-10 u-min-w-0">
             <Box size={18} color="#38bdf8" />
-            <div style={{ minWidth: 0 }}>
-              <div style={{ fontSize: 13, fontWeight: 800, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            <div className="u-min-w-0">
+              <div className="u-truncate u-fs-13 u-fw-800">
                 Inspektor 3D Rolling Stock Non-KRL · Plat {String(variant.plateNo).padStart(2, '0')} — {variant.code}
               </div>
-              <div className="mono" style={{ fontSize: 10.5, color: '#94a3b8' }}>
+              <div className="mono u-fs-10-5" style={{ color: '#94a3b8' }}>
                 {variant.referenceUnitCode} · {variant.era}
                 {variant.workingLabel ? ` · ${variant.workingLabel}` : ''}
               </div>
             </div>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div className="u-row u-gap-8">
             {unlockedNodes && (
               <button
                 type="button"
-                className="game-btn"
-                style={{
-                  fontSize: 10.5,
-                  padding: '4px 9px',
-                  background: isUnlocked ? 'rgba(22,163,74,0.22)' : 'rgba(124,58,237,0.28)',
-                  color: isUnlocked ? '#86efac' : '#ddd6fe',
-                  borderColor: isUnlocked ? 'rgba(134,239,172,0.4)' : 'rgba(221,214,254,0.35)',
-                }}
+                className="game-btn u-fs-10-5 u-p-4-9"
+                style={{ background: isUnlocked ? 'rgba(22,163,74,0.22)' : 'rgba(124,58,237,0.28)', color: isUnlocked ? '#86efac' : '#ddd6fe', borderColor: isUnlocked ? 'rgba(134,239,172,0.4)' : 'rgba(221,214,254,0.35)' }}
                 onClick={() => {
                   onJumpToResearchNode?.(variant.rdNodeId);
                   onClose?.();
