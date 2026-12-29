@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { AssetRegistry3D } from './assetRegistry';
+import { addRepeatedParts, type PartPlacement } from './repeatedParts3D';
 import type { StationPlatform3D } from './stationPlans';
 
 /** Enclosed bridge from platform 1 to the building beyond the tracks, with escalators to every platform. */
@@ -12,12 +13,6 @@ export interface Skybridge {
 }
 
 type PartName = 'BridgeBay' | 'BridgePortal' | 'BridgeEscalator' | 'BridgeEnd' | 'BridgePier';
-
-interface PartPlacement {
-  x: number;
-  /** Stretch along the bridge, so that the bays fill the gap between two platforms exactly. */
-  scaleX: number;
-}
 
 interface SkybridgeYard {
   platforms: readonly StationPlatform3D[];
@@ -105,24 +100,6 @@ export function addSkybridge(
   });
   const bridge = new THREE.Group();
   bridge.name = 'station:skybridge';
-  parts.updateMatrixWorld(true);
-  const placement = new THREE.Matrix4();
-  const matrix = new THREE.Matrix4();
-  for (const [name, places] of Object.entries(planSkybridge(yard, reachM))) {
-    if (places.length === 0) continue;
-    parts.getObjectByName(name)?.traverse((node) => {
-      if (!(node instanceof THREE.Mesh) || Array.isArray(node.material)) return;
-      const isPane = (node.material as THREE.Material).name === 'BridgePane';
-      const copies = new THREE.InstancedMesh(node.geometry, isPane ? paneMat : node.material, places.length);
-      places.forEach(({ x, scaleX }, i) => {
-        placement.makeScale(scaleX, 1, 1).setPosition(x, 0, z);
-        copies.setMatrixAt(i, matrix.multiplyMatrices(placement, node.matrixWorld));
-      });
-      copies.castShadow = !isPane;
-      copies.receiveShadow = !isPane;
-      copies.computeBoundingSphere();
-      bridge.add(copies);
-    });
-  }
+  addRepeatedParts(bridge, parts, planSkybridge(yard, reachM), z, { BridgePane: paneMat });
   root.add(bridge);
 }

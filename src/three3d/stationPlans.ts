@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import type { OverTrackHall } from './overTrackHall3D';
+import type { DepotYard } from './depotYard3D';
+import type { PlatformTunnel } from './platformTunnel3D';
 import type { Skybridge } from './skybridge3D';
 import type { CanopyStyle } from './platformCanopies3D';
 import {
@@ -64,6 +66,12 @@ export interface StationPlan {
   overTrackHall?: OverTrackHall;
   /** Bridge to the building on the far side, from a model of its own. */
   skybridge?: Skybridge;
+  /** Pedestrian tunnel to every platform, from a model of its own. */
+  tunnel?: PlatformTunnel;
+  /** Sheds and turntable of its own, from another model. */
+  depotYard?: DepotYard;
+  /** Square or junction in front, in scene coordinates, with the trees around it. */
+  square?: { model: string; trees: ReadonlyArray<{ x: number; z: number }> };
   /** False where the station has its own way across the tracks. */
   hasFootbridge: boolean;
   farSide?: FarSideBuilding;
@@ -104,6 +112,17 @@ const STATION_PLANS: Readonly<Record<string, StationPlan>> = {
     canopySpans: [[-104, 58.5], [80.5, 104]],
     hasFootbridge: false,
     skybridge: { model: 'malang_bridge', z: 76.5, reachM: 1.4 },
+    tunnel: { model: 'malang_tunnel', z: 11.1 },
+    depotYard: { model: 'malang_depot' },
+    square: {
+      model: 'malang_square',
+      trees: [
+        ...treesAt(-72, [-78, -92, -108, -124, -140, -156, -172, -190]),
+        ...treesAt(-56, [-104, -121, -141, -158, -176]),
+        ...[-92, -108, -124, -140, -156].map((x) => ({ x, z: -54.6 + (x + 82) * 0.257 })),
+        { x: -57, z: -48.9 },
+      ],
+    },
     farSide: { depthM: 31, behind: 'yard', minX: 58 },
     plazas: [
       { x: -28, z: -55, width: 16, depth: 100, trees: treesAt(-34, [-100, -88, -20, -8]) },
@@ -233,4 +252,9 @@ const STATION_PLANS: Readonly<Record<string, StationPlan>> = {
 
 export function getStationPlan(stationId: string): StationPlan | null {
   return STATION_PLANS[stationId] ?? null;
+}
+
+/** Models that a station needs beside its main one. */
+export function getExtraModels(plan: StationPlan | null | undefined): string[] {
+  return [plan?.skybridge, plan?.tunnel, plan?.depotYard, plan?.square].flatMap((part) => (part ? [part.model] : []));
 }

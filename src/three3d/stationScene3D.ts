@@ -52,7 +52,10 @@ import {
   type StationSurroundings,
 } from './stationSurroundings3D';
 import { addOverTrackHallSupports } from './overTrackHall3D';
+import { addDepotYard, CARRIAGE_SHED_TRACKS_M, getTurntableOpening, planDepotYard } from './depotYard3D';
+import { addPlatformTunnel, getTunnelOpenings, getTunnelZone } from './platformTunnel3D';
 import { addSkybridge, getSkybridgeZone } from './skybridge3D';
+import { buildSlabWithOpenings, type Opening } from './slabWithOpenings';
 import { addElevatedDeck, groupTracksByLevel } from './elevatedDeck3D';
 import { addBufferStops, getTerminusSpec, type TerminusSpec } from './stationTerminus';
 import type { TrackLayoutSlot } from './types';
@@ -144,6 +147,10 @@ interface StationSite {
   pavedAreas: readonly StationPlaza[];
   /** Scenery beyond this X stays; closer ground belongs to the yard. */
   clearBeyondX: number;
+  /** Holes in the ground for stairs and pits. */
+  groundOpenings?: readonly Opening[];
+  /** Trees of the square in front. */
+  squareTrees?: ReadonlyArray<{ x: number; z: number }>;
 }
 
 function seededRand(seedStr: string): () => number {
@@ -234,7 +241,7 @@ export function computeStationTrackLayout(
   if (station.hasDepot || hasBalaiYasa) {
     depotTrackX = lastTrackX + 9.5;
     trackSlots.set(0, { trackIndex: 0, x: depotTrackX, isDepotSiding: true, isFreightSiding: false });
-    lastTrackX = depotTrackX;
+    lastTrackX = depotTrackX + (plan?.depotYard && !hasBalaiYasa ? CARRIAGE_SHED_TRACKS_M : 0);
   }
 
   let freightTrackX: number | null = null;
@@ -453,6 +460,8 @@ function addPlatformsAndCanopies(
     /** Z range of platform 1 below a roof of the station model. */
     platformOneHall?: readonly [number, number];
     hasFootbridge?: boolean;
+    /** Holes for stairs that go down from the platforms. */
+    openings?: readonly Opening[];
   } = {}
 ): void {
   const { isTerminus = false, canopyStyle = 'flat', platformOneHall, hasFootbridge = !isTerminus } = options;
@@ -536,7 +545,16 @@ function addPlatformsAndCanopies(
     const canopyH = baseY + (station.stationClass === 'besar' ? 6.6 : 5.4);
     const floorY = baseY + platH;
     // Raised concrete deck
-    const deck = new THREE.Mesh(registry.getBox(plat.width, platH, platformLengthM), concreteMat);
+    const openings = (options.openings ?? [])
+      .filter((ring) => ring.every(([x]) => Math.abs(x - plat.x) < plat.width / 2))
+      .map((ring): Opening => ring.map(([x, z]) => [x - plat.x, z]));
+    const deckGeo =
+      openings.length > 0
+        ? registry.getGeometry(`st:deck-open:${plat.x}:${plat.width}:${platformLengthM}`, () =>
+            buildSlabWithOpenings(plat.width, platH, platformLengthM, openings)
+          )
+        : registry.getBox(plat.width, platH, platformLengthM);
+    const deck = new THREE.Mesh(deckGeo, concreteMat);
     deck.position.set(plat.x, baseY + platH / 2, 0);
     deck.receiveShadow = true;
     deck.castShadow = true;
@@ -935,7 +953,7 @@ function addSurroundingEnvironment(
   site: StationSite,
   surroundings?: StationSurroundings | null
 ): void {
-  const { headBuilding } = site;
+  const { headBuilding, groundOpenings = [] } = site;
   const rand = seededRand(`env:${station.id}`);
 
   // Ground plane tinted by terrain + procedural FBM/Voronoi Normal + ORM (Roughness + AO)
@@ -972,7 +990,9 @@ function addSurroundingEnvironment(
   const isCoastal = station.terrain === 'coastal' && !surroundings;
   const coastalShoreX = lastTrackX + 36;
   const ground = new THREE.Mesh(
-    registry.getBox(isCoastal ? 360 : 640, 0.2, 640),
+    groundOpenings.length > 0
+      ? registry.getGeometry(`st:ground-open:${station.id}`, () => buildSlabWithOpenings(640, 0.2, 640, groundOpenings))
+      : registry.getBox(isCoastal ? 360 : 640, 0.2, 640),
     groundMat
   );
   ground.position.set(isCoastal ? coastalShoreX - 180 : 0, -0.1, 0);
@@ -995,7 +1015,7 @@ function addSurroundingEnvironment(
       eastSafeX: 0,
       maxTrees,
       avenueOnly: true,
-      positions: [...getSurroundingTrees(surroundings), ...site.plazas.flatMap((plaza) => plaza.trees)],
+      positions: [...getSurroundingTrees(surroundings), ...site.plazas.flatMap((plaza) => plaza.trees), ...(site.squareTrees ?? [])],
     });
     return;
   }
@@ -1207,8 +1227,8 @@ export function buildStationScene3D(
   options?: {
     maxTrees?: number;
     blenderShell?: THREE.Group | null;
-    /** Parts of the bridge over the tracks. */
-    skybridgeParts?: THREE.Group | null;
+    /** Models of `getExtraModels`, by name; null where one could not be read. */
+    extraModels?: ReadonlyMap<string, THREE.Group | null>;
     surroundings?: StationSurroundings | null;
     densityScale?: number;
     enablePlanarReflection?: boolean;
@@ -1315,6 +1335,13 @@ export function buildStationScene3D(
     platformRoot.position.z = -TERMINUS_PLATFORM_EXTENSION_M / 2;
     root.add(platformRoot);
   }
+  const tunnel = plan?.tunnel;
+  const tunnelParts = tunnel && options?.extraModels?.get(tunnel.model);
+  const tunnelOpenings = tunnel && tunnelParts ? getTunnelOpenings(layout.platforms, tunnel) : [];
+  const stairZones = [
+    ...(plan?.skybridge && options?.extraModels?.get(plan.skybridge.model) ? [getSkybridgeZone(plan.skybridge)] : []),
+    ...(tunnel && tunnelParts ? [getTunnelZone(tunnel)] : []),
+  ];
   addPlatformsAndCanopies(
     platformRoot,
     registry,
@@ -1328,15 +1355,23 @@ export function buildStationScene3D(
       canopyStyle: plan?.canopy,
       platformOneHall: options?.blenderShell ? plan?.platformOneHall : undefined,
       hasFootbridge: plan ? plan.hasFootbridge : !isTerminus,
+      openings: tunnelOpenings,
     }
   );
 
   if (options?.blenderShell && plan?.overTrackHall) {
     addOverTrackHallSupports(root, registry, layout.platforms, plan.overTrackHall);
   }
-  const skybridge = options?.skybridgeParts ? plan?.skybridge : undefined;
-  if (options?.skybridgeParts && skybridge && layout.farSideX !== null) {
-    addSkybridge(root, registry, options.skybridgeParts, { ...layout, farSideX: layout.farSideX }, skybridge);
+  const bridgeParts = plan?.skybridge && options?.extraModels?.get(plan.skybridge.model);
+  if (bridgeParts && plan.skybridge && layout.farSideX !== null) {
+    addSkybridge(root, registry, bridgeParts, { ...layout, farSideX: layout.farSideX }, plan.skybridge);
+  }
+  if (tunnel && tunnelParts) addPlatformTunnel(root, tunnelParts, layout.platforms, tunnel);
+
+  const square = plan?.square && options?.extraModels?.get(plan.square.model);
+  if (square) {
+    root.add(square);
+    site.squareTrees = plan.square?.trees;
   }
 
   // 3a. Single-pass shared Wet/Polished Platform Planar Reflection (strictly aligned to platform decks, never over tracks!)
@@ -1348,11 +1383,13 @@ export function buildStationScene3D(
     station.terrain !== 'valley'
   ) {
     const wetOverlay = addWetPlatformPlanarOverlay(root, {
-      strips: layout.platforms.slice(0, 2).map((plat) => ({
-        centerX: plat.x,
-        width: Math.max(2.4, plat.width - 0.6),
-        length: platformLengthM - 4,
-      })),
+      strips: layout.platforms.slice(0, 2).flatMap((plat) => {
+        const end = platformLengthM / 2 - 2;
+        const width = Math.max(2.4, plat.width - 0.6);
+        const hole = tunnel && tunnelParts ? getTunnelZone(tunnel) : null;
+        const spans = hole ? [[-end, hole[0]], [hole[1], end]] : [[-end, end]];
+        return spans.map(([a, b]) => ({ centerX: plat.x, width, length: b - a, centerZ: (a + b) / 2 }));
+      }),
       surfaceY: 1.02,
       enablePlanarReflection: true,
       basePolishedGloss: 0.0,
@@ -1371,7 +1408,7 @@ export function buildStationScene3D(
       canopyHeight: canopyH,
       densityScale,
       standingClocks: canopySpans !== undefined,
-      keepClearZ: skybridge && getSkybridgeZone(skybridge),
+      keepClearZ: stairZones,
     });
   }
 
@@ -1418,7 +1455,13 @@ export function buildStationScene3D(
   }
 
   // 4. Optional Depo / Balai Yasa workshop shed & diesel fuel tank
-  if (layout.depotTrackX !== null) {
+  site.groundOpenings = tunnelOpenings;
+  const depotModel = plan?.depotYard && !balaiYasaHere && options?.extraModels?.get(plan.depotYard.model);
+  if (layout.depotTrackX !== null && depotModel) {
+    const yard = planDepotYard(layout.depotTrackX, layout.lastTrackX);
+    addDepotYard(root, registry, depotModel, yard, CORRIDOR_LEN);
+    site.groundOpenings = [...tunnelOpenings, getTurntableOpening(yard)];
+  } else if (layout.depotTrackX !== null) {
     addDepotWorkshopShed(root, registry, layout.depotTrackX, Boolean(balaiYasaHere));
   }
 

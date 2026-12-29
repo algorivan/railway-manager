@@ -24,7 +24,7 @@ import {
   streamRollingStockGlbs,
   tryLoadBlenderGlb,
 } from './glbLoader';
-import { getStationPlan } from './stationPlans';
+import { getExtraModels, getStationPlan } from './stationPlans';
 import { loadStationSurroundings } from './stationSurroundings3D';
 import { getTerminusTrainZ, isStubEndStation } from './stationTerminus';
 import { liveryPaintKey } from './customLiveryTexture';
@@ -539,11 +539,11 @@ export default function Station3DCanvas({
             : sceneMode === 'balai_yasa'
               ? resolveFacilityGlbPath('balai_yasa')
               : resolveMajorStationGlbPath(station);
-        const bridgeModel = sceneMode === 'station' ? getStationPlan(station.id)?.skybridge?.model : undefined;
-        const [blenderShell, surroundings, skybridgeParts] = await Promise.all([
+        const extraNames = sceneMode === 'station' ? getExtraModels(getStationPlan(station.id)) : [];
+        const [blenderShell, surroundings, ...extras] = await Promise.all([
           glbPath ? tryLoadBlenderGlb(glbPath) : null,
           sceneMode === 'station' ? loadStationSurroundings(station.id) : null,
-          bridgeModel ? tryLoadBlenderGlb(`models/stations/${bridgeModel}.glb`) : null,
+          ...extraNames.map((name) => tryLoadBlenderGlb(`models/stations/${name}.glb`)),
         ]);
         if (disposed) return;
 
@@ -566,7 +566,7 @@ export default function Station3DCanvas({
               : buildStationScene3D(game, station, registry, {
                   maxTrees: profile.maxTrees,
                   blenderShell,
-                  skybridgeParts,
+                  extraModels: new Map(extraNames.map((name, i) => [name, extras[i]])),
                   surroundings,
                   densityScale,
                   enablePlanarReflection: profile.enablePlanarReflection,
