@@ -840,7 +840,6 @@
   padding: 9px 12px;
   border-radius: 14px;
   background: rgba(255, 255, 255, 0.96);
-  backdrop-filter: blur(10px);
   border: 1.5px solid rgba(0, 90, 156, 0.28);
   box-shadow: 0 12px 28px rgba(15, 32, 54, 0.22);
   color: var(--ink);
@@ -1178,4 +1177,49 @@
   color: #6d28d9;
   font-size: 9.5px;
   font-weight: 800;
+}
+
+/* Total inside its own card: same digits, no capsule */
+.ui-price-tag.is-plain {
+  padding: 0;
+  background: none;
+  color: inherit;
+  font-size: inherit;
+}
+
+.ui-price-tag.is-plain .ui-price-tag-value {
+  font-weight: inherit;
+}
+
+/* Price inside a button follows the button color */
+.game-btn .ui-price-tag {
+  background: rgba(0, 90, 156, 0.09);
+  color: inherit;
+}
+
+.game-btn:is(.primary, .success, .danger, .rail-orange) .ui-price-tag {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.data-chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.data-chip {
+  padding: 2px 7px;
+  border-radius: 7px;
+  background: var(--surface-tint-blue);
+  color: var(--cobalt-dark);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.status-mark {
+  flex-shrink: 0;
+  vertical-align: -1.5px;
 }

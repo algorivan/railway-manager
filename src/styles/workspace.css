@@ -176,6 +176,113 @@
   background: rgba(255, 255, 255, 0.25);
 }
 
+.fullpage-panel > .panel-body > * {
+  flex-shrink: 0;
+}
+
+.fullpage-title-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fullpage-header-side {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.game-btn.fullpage-header-action {
+  padding: 5px 10px;
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.fullpage-header-clock {
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* Layout helpers for full pages: one column on phones, more on wide screens */
+.ws-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ws-masonry > * {
+  margin-bottom: 12px;
+}
+
+.ws-master-detail {
+  display: grid;
+  gap: 10px;
+  align-items: start;
+}
+
+.ws-master-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 6px;
+}
+
+.ws-master-tile {
+  display: grid;
+  gap: 3px;
+  padding: 8px 10px;
+  border: 1.5px solid var(--rule-soft);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ws-master-tile.is-selected {
+  border-color: var(--cobalt);
+  background: var(--cobalt-soft);
+}
+
+.ws-master-tile.is-selected.tone-orange {
+  border-color: var(--rail-orange);
+  background: var(--rail-orange-soft);
+}
+
+.ws-end-action {
+  align-self: flex-end;
+}
+
+@media (min-width: 900px) {
+  .ws-master-detail {
+    grid-template-columns: minmax(230px, 300px) minmax(0, 1fr);
+    gap: 14px;
+  }
+
+  .ws-master-list {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (min-width: 1100px) {
+  .ws-masonry {
+    columns: 2;
+    column-gap: 14px;
+  }
+
+  .ws-masonry > * {
+    break-inside: avoid;
+  }
+
+  .ws-columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 820px) {
   .fullpage-workspace-shell {
     flex-direction: column;
@@ -191,6 +298,36 @@
 
   .fullpage-panel > .panel-body {
     padding: 10px 12px 16px;
+  }
+}
+
+/* Phones: the title keeps its room, so labels that repeat an icon step aside */
+@media (max-width: 560px) {
+  .fullpage-panel > .panel-header .panel-title > svg,
+  .fullpage-panel > .panel-header .info-guide-btn > span,
+  .fullpage-header-action > span,
+  .fullpage-header-side .ui-price-tag-prefix {
+    display: none;
+  }
+
+  .fullpage-back-btn,
+  .fullpage-panel > .panel-header .info-guide-btn,
+  .fullpage-header-side .panel-close,
+  .game-btn.fullpage-header-action {
+    min-width: 36px;
+    min-height: 36px;
+    justify-content: center;
+  }
+
+  .fullpage-panel > .panel-header .info-guide-btn {
+    border-color: rgba(255, 255, 255, 0.28);
+    background: rgba(255, 255, 255, 0.14);
+    color: #ffffff;
+  }
+
+  .fullpage-panel > .panel-header .info-guide-btn > svg {
+    width: 15px;
+    height: 15px;
   }
 }
 @media (min-width: 900px) {

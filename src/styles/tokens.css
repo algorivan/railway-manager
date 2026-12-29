@@ -135,9 +135,16 @@ h4 {
    ============================================================================ */
 @media (max-width: 899px) {
   :root {
-    --hud-top-h: 78px;
+    --hud-top-h: 101px;
     --hud-ticker-h: 24px;
     --hud-dock-h: 54px;
+  }
+}
+
+/* The top bar fits on one row here (see .hud-topbar) */
+@media (min-width: 640px) and (max-width: 899px) {
+  :root {
+    --hud-top-h: 55px;
   }
 }
 

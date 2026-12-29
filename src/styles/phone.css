@@ -184,8 +184,7 @@
   background:
     radial-gradient(circle at 18% 18%, rgba(56, 189, 248, 0.36) 0%, transparent 54%),
     radial-gradient(circle at 80% 78%, rgba(139, 92, 246, 0.34) 0%, transparent 55%),
-    rgba(24, 38, 66, 0.86);
-  backdrop-filter: blur(18px);
+    rgba(24, 38, 66, 0.97);
   overflow-y: auto;
   color: #f8fafc;
 }
@@ -998,8 +997,7 @@
 .oneui-brief-pill.glass {
   flex-direction: row;
   gap: 5px;
-  background: rgba(255, 255, 255, 0.22);
-  backdrop-filter: blur(10px);
+  background: rgba(255, 255, 255, 0.26);
   border: 1px solid rgba(255, 255, 255, 0.28);
   color: #ffffff;
 }

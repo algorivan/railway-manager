@@ -1518,7 +1518,7 @@ export function renderTrackEditorOverlay(
           strokeIsoPolyline(g, poly.points, 0x38bdf8, 8.5 * inv, 0.36);
           strokeIsoPolyline(g, poly.points, 0x22d3ee, 3.0 * inv, 0.96);
           const def = editorState.buildDefaults;
-          const targetSpec = `${def.isDoubleDoubleTrack ? '4T DDT' : def.isDoubleTrack ? '2T' : '1T'}${def.isElectrified ? ' ⚡' : ''} · ${def.maxSpeedKmh} km/j`;
+          const targetSpec = `${def.isDoubleDoubleTrack ? '4T DDT' : def.isDoubleTrack ? '2T' : '1T'}${def.isElectrified ? ' LAA' : ''} · ${def.maxSpeedKmh} km/j`;
           putLabel(
             'build_hint',
             snapSeg.x,
@@ -1729,9 +1729,9 @@ export function renderTrackEditorOverlay(
               preview.isPivotStep
                 ? `KLIK TETAPKAN TITIK LENGKUNG · ${preview.snapBadge ?? `${preview.lengthKm.toFixed(1)} km`}`
                 : preview.severity === 'too_sharp'
-                  ? `⚠ BELOKAN TERLALU TAJAM (${Math.round(preview.maxBendDeg)}°)`
+                  ? `BELOKAN TERLALU TAJAM (${Math.round(preview.maxBendDeg)}°)`
                   : preview.snapBadge
-                    ? `${preview.snapBadge}${preview.severity === 'sharp' ? ' · ⚠ TAJAM' : ''}`
+                    ? `${preview.snapBadge}${preview.severity === 'sharp' ? ' · TAJAM' : ''}`
                     : `${bMode === 'curve' ? 'PASANG LENGKUNG' : bMode === 'freeform' ? 'PASANG BEBAS' : 'PASANG LURUS'} (${preview.lengthKm.toFixed(1)} km)`;
             putLabel(
               'build_hint',

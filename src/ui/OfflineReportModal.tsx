@@ -1,7 +1,7 @@
 import { AlertTriangle, Clock, Fuel, Gauge, Newspaper, TrainFront, Users, Wallet } from 'lucide-react';
 import { formatSimClock } from '../sim/engine';
 import { useGameStore } from '../store/useGameStore';
-import { formatRupiahCompact } from './format';
+import { PriceTag } from './PriceTag';
 
 function formatMinutesCompact(totalMin: number): string {
   const m = Math.max(1, Math.round(totalMin));
@@ -86,10 +86,10 @@ export function OfflineReportModal() {
                 <Wallet size={13} color="var(--emerald)" /> PENDAPATAN
               </div>
               <div className="offline-report-kpi-val mono" style={{ color: 'var(--emerald)' }}>
-                +{formatRupiahCompact(report.revenueEarned)}
+                <PriceTag amount={report.revenueEarned} signed total plain />
               </div>
               <div className="offline-report-kpi-sub mono">
-                {avgPerTrip > 0 ? `${formatRupiahCompact(avgPerTrip)} / trip` : `Kas ${formatRupiahCompact(game.cash)}`}
+                {avgPerTrip > 0 ? <PriceTag amount={avgPerTrip} suffix="per trip" size="xs" /> : <PriceTag amount={game.cash} prefix="Kas" total size="xs" />}
               </div>
             </div>
 
@@ -118,10 +118,10 @@ export function OfflineReportModal() {
                 <Wallet size={13} color="var(--cobalt)" /> POSISI KAS
               </div>
               <div className="offline-report-kpi-val mono" style={{ color: game.cash < 0 ? 'var(--vermilion)' : 'var(--ink)' }}>
-                {formatRupiahCompact(game.cash)}
+                <PriceTag amount={game.cash} total plain />
               </div>
               <div className="offline-report-kpi-sub mono" style={{ color: todayNet >= 0 ? 'var(--emerald)' : 'var(--vermilion)' }}>
-                Hari ini {todayNet >= 0 ? '+' : ''}{formatRupiahCompact(todayNet)}
+                Hari ini <PriceTag amount={todayNet} signed total plain />
               </div>
             </div>
           </div>

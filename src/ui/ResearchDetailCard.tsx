@@ -244,7 +244,7 @@ export function ResearchDetailCard({
                       className="game-btn primary"
                       disabled={!check.ok}
                       title={check.reason ?? `Penuhi ${def.name}`}
-                      aria-label={`Penuhi ${def.name}, ${def.rpCost} RP / ${formatRupiahCompact(def.cashCost)}`}
+                      aria-label={`Penuhi ${def.name}, ${def.rpCost} RP dan ${formatRupiahCompact(def.cashCost)}`}
                       onClick={() => onFulfill(node.id, def.id)}
                     >Penuhi</button>
                   )}

@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState, useTransition } from 'react';
 import {
-  ArrowLeft,
   CalendarClock,
   ChevronLeft,
   ChevronRight,
@@ -27,6 +26,7 @@ import {
 } from '../sim/engine';
 import type { TrainStatus } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
+import { FullpageWorkspace } from './FullpageWorkspace';
 import { GapekaChart } from './GapekaChart';
 import { InfoGuideButton } from './GuidebookPanel';
 import { IdleDutyPicker } from './IdleDutyPicker';
@@ -37,7 +37,7 @@ const STATUS_BADGE: Record<TrainStatus, { label: string; bg: string; color: stri
   boarding: { label: 'BOARDING', bg: 'var(--cobalt)', color: '#ffffff' },
   turnaround: { label: 'LANGSIR', bg: 'var(--amber)', color: '#ffffff' },
   waiting_schedule: { label: 'SLOT GAPEKA', bg: 'var(--cobalt)', color: '#ffffff' },
-  waiting_signal: { label: 'SILANG / SUSUL', bg: 'var(--amber)', color: '#ffffff' },
+  waiting_signal: { label: 'SILANG ATAU SUSUL', bg: 'var(--amber)', color: '#ffffff' },
   waiting_fuel: { label: 'BBM HABIS', bg: 'var(--vermilion)', color: '#ffffff' },
   breakdown: { label: 'MOGOK', bg: 'var(--vermilion)', color: '#ffffff' },
   maintenance: { label: 'SERVIS', bg: 'var(--muted)', color: '#ffffff' },
@@ -206,44 +206,30 @@ export function TimetableBoardPanel() {
   ).length;
 
   return (
-    <div className="fullpage-workspace" role="region" aria-label="Halaman Jadwal Perjalanan KA">
-      <div className="fullpage-panel">
-        <div className="panel-header">
-          <div className="panel-title">
-            <button
-              type="button"
-              className="fullpage-back-btn"
-              onClick={() => {
-                sfx.click();
-                setActivePanel(null);
-              }}
-            >
-              <ArrowLeft size={13} /> Peta
-            </button>
-            <CalendarClock size={16} />
-            <span>Papan Jadwal Perjalanan KA</span>
-            <InfoGuideButton topic="ops" />
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <button
-              type="button"
-              className="game-btn"
-              style={{ padding: '4px 8px', fontSize: 10.5 }}
-              title="Sebar posisi armada berjauhan & selaraskan GAPEKA"
-              onClick={() => resyncFleetToGapekaSchedule(routeFilter !== 'all' ? routeFilter : undefined)}
-            >
-              <RefreshCw size={11} /> {routeFilter !== 'all' ? 'Sebar Relasi' : 'Sebar & Sinkron'}
-            </button>
-            <span className="mono" style={{ fontSize: 11, fontWeight: 700, color: 'rgba(255,255,255,0.92)' }}>
-              H{clock.day} · {clock.hhmm}
-            </span>
-            <button type="button" className="panel-close" onClick={() => setActivePanel(null)}>
-              <X size={15} />
-            </button>
-          </div>
-        </div>
-
-        <div className="panel-tabs">
+    <>
+    <FullpageWorkspace
+      label="Halaman Jadwal Perjalanan KA"
+      icon={<CalendarClock size={16} />}
+      title="Jadwal KA"
+      info={<InfoGuideButton topic="ops" />}
+      metrics={
+        <>
+          <button
+            type="button"
+            className="game-btn fullpage-header-action"
+            title="Sebar posisi armada berjauhan & selaraskan GAPEKA"
+            aria-label={routeFilter !== 'all' ? 'Sebar Relasi' : 'Sebar & Sinkron'}
+            onClick={() => resyncFleetToGapekaSchedule(routeFilter !== 'all' ? routeFilter : undefined)}
+          >
+            <RefreshCw size={12} /> <span>{routeFilter !== 'all' ? 'Sebar Relasi' : 'Sebar & Sinkron'}</span>
+          </button>
+          <span className="mono fullpage-header-clock">
+            H{clock.day} · {clock.hhmm}
+          </span>
+        </>
+      }
+      tabs={
+        <>
           <button type="button" className="tab-btn" onClick={() => setActivePanel('commuter')}>KRL</button>
           <button
             type="button"
@@ -291,7 +277,9 @@ export function TimetableBoardPanel() {
               <Loader2 size={12} className="spin-icon" /> Memuat...
             </span>
           )}
-        </div>
+        </>
+      }
+    >
 
         <div
           className="panel-body"
@@ -467,7 +455,7 @@ export function TimetableBoardPanel() {
                       <th style={{ textAlign: 'left', width: '31%' }}>Relasi</th>
                       <th style={{ textAlign: 'left', width: '14%' }}>Berikut</th>
                       <th style={{ width: '10%' }}>Tiba</th>
-                      <th style={{ width: '11%' }}>Laju / Pax</th>
+                      <th style={{ width: '11%' }}>Laju dan pax</th>
                       <th style={{ width: '9%' }}>Status</th>
                       <th style={{ width: '5%' }}>Aksi</th>
                     </tr>
@@ -550,7 +538,7 @@ export function TimetableBoardPanel() {
                                         color: '#9a5b00',
                                       }}
                                     >
-                                      ⏳ TERJADWAL
+                                      TERJADWAL
                                     </span>
                                   )}
                                 </div>
@@ -921,7 +909,7 @@ export function TimetableBoardPanel() {
                                 >
                                   <TrainFront size={9} />
                                   <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 82 }}>
-                                    {tsRef.hasPendingTransition ? '⏳ ' : ''}
+                                    {tsRef.hasPendingTransition && <Clock size={9} aria-label="Perubahan terjadwal" />}
                                     {tsRef.label}
                                   </span>
                                 </button>
@@ -1020,7 +1008,7 @@ export function TimetableBoardPanel() {
             </div>
           )}
         </div>
-      </div>
+    </FullpageWorkspace>
 
       {idlePickerTrainId && game.trainsets[idlePickerTrainId] && (
         <div
@@ -1056,6 +1044,6 @@ export function TimetableBoardPanel() {
           </div>
         </div>
       )}
-    </div>
+    </>
   );
 }

@@ -30,7 +30,7 @@ import {
   type PersuasiveCadence,
 } from '../utils/androidNotifications';
 import { CloudAccountCard } from './CloudAccountCard';
-import { formatRupiahCompact } from './format';
+import { PriceTag } from './PriceTag';
 
 function formatDateTime(ts: number): string {
   try {
@@ -284,7 +284,7 @@ export function SaveSlotsPanel() {
                         </div>
                         {meta && (
                           <div className="mono" style={{ fontSize: 10, color: 'var(--muted)', marginTop: 2 }}>
-                            H{meta.day} · {formatRupiahCompact(meta.cash)} · {meta.fleetCount} KA · {meta.routeCount} Rute · {formatDateTime(meta.savedAtMs)}
+                            H{meta.day} · <PriceTag amount={meta.cash} total plain /> · {meta.fleetCount} KA · {meta.routeCount} Rute · {formatDateTime(meta.savedAtMs)}
                           </div>
                         )}
                       </div>

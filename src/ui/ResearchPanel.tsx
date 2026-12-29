@@ -14,7 +14,7 @@ import {
 import { getTutorialResearchRequirements } from '../sim/tutorialDialogue';
 import type { GameState } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
-import { formatRupiahCompact } from './format';
+import { PriceTag } from './PriceTag';
 import { InfoGuideButton } from './GuidebookPanel';
 import { ResearchComponentThumbnail, ResearchDetailCard } from './ResearchDetailCard';
 
@@ -92,7 +92,7 @@ function CareerExpansionCards({
                 <h2>{expansion.shortTitle}</h2>
                 <span className="rd-expansion-status">{active ? 'Aktif' : 'Terkunci'}</span>
               </header>
-              {!active && next && <small>Sisa {remaining.rp} RP / {formatRupiahCompact(remaining.cash)}</small>}
+              {!active && next && <small className="rd-price-pair">Sisa <span className="rd-rp-pill">{remaining.rp} RP</span> <PriceTag amount={remaining.cash} total tone="cost" size="xs" /></small>}
               <details>
                 <summary>Jalur riset dan hasil</summary>
                 <p>{expansion.subtitle}</p>
@@ -337,9 +337,9 @@ export function ResearchPanel() {
         <div className="rd-workspace-bar">
           <div className="rd-metrics">
             <span><strong>{Math.floor(research.researchPoints)}</strong> RP</span>
-            <span><strong>{formatRupiahCompact(game.cash)}</strong> Kas</span>
+            <PriceTag amount={game.cash} prefix="Kas" total size="sm" />
             <button type="button" className="game-btn primary" disabled={game.cash < 2_000_000_000} onClick={fundResearchGrant}>
-              <Sparkles size={13} /> +20 RP / Rp 2 M
+              <Sparkles size={13} /> +20 RP <PriceTag amount={2_000_000_000} size="xs" />
             </button>
             <button
               type="button"
@@ -371,7 +371,7 @@ export function ResearchPanel() {
           <div className="rd-workspace-bar" aria-label="Persiapan Rangkaian Kontrak">
             {tutorialRequirements.length ? (
               <>
-                <strong>Sarana Wajib / R&D</strong>
+                <strong>Sarana wajib dari R&amp;D</strong>
                 <div className="rd-tutorial-actions">
                   {tutorialRequirements.map((node) => (
                     <button key={node.id} type="button" className="game-btn" onClick={() => jumpToNode(node.id)}>{node.title}</button>

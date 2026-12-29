@@ -17,15 +17,18 @@ Panduan standar wajib desain antarmuka, mikro-kopi, ikonografi, tata letak layar
   - Jangan pernah menampilkan blok teks penjelasan permanen di atas/bawah layar atau di dalam kartu default.
 - **Hindari Tanda Pisah Garis Miring (`/` atau ` / `) di UI**:
   - Jangan gunakan tanda garis miring (`/`) sebagai pemisah antara label, posisi stasiun/peron, atau beberapa data berbeda (mis. hindari `Posisi / GMR / PERON JALUR 1` atau `Biaya / Durasi`).
-  - Pisahkan elemen secara visual menggunakan **rounded-square badge**, **chip metrik kecil terpisah**, atau tata letak **baris/grid terstruktur**.
+  - Pisahkan elemen secara visual menggunakan **rounded-square badge**, **chip metrik kecil terpisah**, atau tata letak **baris/grid terstruktur**. Gunakan `<DataChips />` (`src/ui/Chips.tsx`) untuk beberapa data pendek dan `<StatusMark />` untuk syarat terpenuhi/belum.
+  - Pengecualian: rasio jumlah tanpa spasi (`3/12`) boleh dipakai.
 
 ---
 
 ## 2. Tata Letak Full-Page Workspace, Bottom Dock Persisten & Smooth Scroll
-- Menu berdensitas data/kanvas tinggi — **R&D (`ResearchPanel`)**, **Jadwal (`TimetableBoardPanel`)**, dan **Rute (`RoutePanel`)** — **tidak lagi menggunakan kotak modal floating sempit** yang memotong konten.
-- Ketiga menu tersebut wajib dirender sebagai **halaman workspace penuh (`fullpage-workspace`)** dengan header navigasi terpadu (tombol kembali ke peta, judul + ikon `Info`, tab segmen, dan metrik inti).
+- Menu berdensitas data/kanvas tinggi — **Armada (`FleetPanel`)**, **Rute (`RoutePanel`)**, **Jadwal (`TimetableBoardPanel`)**, **Depo (`DepotFuelPanel`)**, **Keuangan (`StaffFinancePanel`)**, dan **R&D (`ResearchPanel`)** — **tidak lagi menggunakan kotak modal floating sempit** yang memotong konten.
+- Menu tersebut wajib dirender sebagai **halaman workspace penuh (`fullpage-workspace`)** dengan header navigasi terpadu (tombol kembali ke peta, judul + ikon `Info`, tab segmen, dan metrik inti).
+- **Kerangka bersama `<FullpageWorkspace />`** (`src/ui/FullpageWorkspace.tsx`) memegang header, tab, dan rel panduan. Halaman baru memakai komponen ini, bukan menulis header sendiri. Di layar lebar isi halaman dibagi dengan kelas `ws-*` (`ws-masonry`, `ws-columns`, `ws-master-detail`); di ponsel semuanya satu kolom.
+- Pada ponsel (`<= 560px`) judul halaman didahulukan: ikon judul, tulisan `Info`, dan awalan `Kas` disembunyikan, sedangkan tombol header minimal `36×36`.
 - **Bottom Navigation Bar Persisten + Margin Bawah Menu**: `.hud-bottom-dock` (`z-index: 52`) wajib tetap tampil dan dapat diklik saat membuka menu apa pun (baik modal maupun full-page workspace). Seluruh menu (`game-panel-backdrop`, `fullpage-workspace`, dan `train-side-drawer`) wajib menyediakan ruang/margin bawah `--hud-dock-clearance` agar konten terbawah tidak pernah tertutup dock.
-- **Smooth Scrolling & Custom Scrollbar**: hindari `backdrop-filter: blur()` pada overlay besar yang memicu recomposition berat saat scroll; gunakan `overscroll-behavior: contain`, `contain: layout style paint`, `will-change: scroll-position`, dan scrollbar ramping bertema biru-oranye (`--cobalt` / `--rail-orange`).
+- **Smooth Scrolling & Custom Scrollbar**: `backdrop-filter: blur()` tidak dipakai di mana pun karena memicu recomposition berat saat scroll, jadi pakai latar yang cukup pekat; gunakan `overscroll-behavior: contain`, `contain: layout style paint`, `will-change: scroll-position`, dan scrollbar ramping bertema biru-oranye (`--cobalt` / `--rail-orange`).
 
 ---
 
@@ -53,10 +56,15 @@ Panduan standar wajib desain antarmuka, mikro-kopi, ikonografi, tata letak layar
 - **Iconic Price Tag (`<PriceTag />` / `.ui-price-tag`)**:
   - Seluruh tampilan harga (menu restorasi, biaya kontrak/lisensi vendor, harga lokomotif & gerbong, biaya perawatan, biaya riset R&D, dll.) **dilarang ditulis secara polosan**.
   - Wajib dikemas menggunakan komponen **Price Tag ikonik** (`.ui-price-tag` dengan ikon `Tag`, kapsul berbingkai, angka `tabular-nums` monospace, serta varian warna semantik `price`, `cost`, `fee`, `profit`, `free`).
+  - Untuk total atau saldo pakai `total` (0 tampil `Rp 0`, bukan `Gratis`), untuk selisih pakai `signed`, untuk angka penuh pakai `exact`, dan untuk angka besar yang sudah berada di kartunya sendiri pakai `plain` (tanpa kapsul).
 
 ---
 
 ## 5. Tata Letak Navbar & Toolbar Simetris
+- **Bar Atas (`TopBar`)**: di bawah `900px`, Simpan, Pengaturan, Guidebook, dan Suara masuk ke satu tombol menu (`.topbar-menu`). Yang tetap tampil adalah waktu, ponsel, Log Operasi, editor peta, kas, solar, dan reputasi, masing-masing minimal `40×40`. Lebar `640–899px` memakai satu baris, lebih sempit dari itu dua baris (`--hud-top-h` mengikuti).
+- **Tampilan 3D (`Station3DModal`)**:
+  - **Mode Sinematik** (tombol `Sinematik` atau tombol `H`) menyembunyikan seluruh HUD dengan satu klik. Hanya tersisa bar waktu, cuaca, sudut kamera, dan `Menu`, yang memudar setelah sekitar 3 detik tanpa sentuhan. Esc atau tombol kembali perangkat keluar dari mode ini dulu, baru dari tampilan 3D.
+  - **Klik atau ketuk kereta** membuka kartu ringkas dengan tombol `Ikuti` dan `Detail`. Kereta yang tertutup bangunan tidak terpilih. Menggeser kamera tidak pernah memilih kereta.
 - **Bottom Navigation Dock (`.hud-bottom-dock`)**: selalu menggunakan grid kolom dinamis yang persis sesuai jumlah menu (`repeat(7, minmax(0, 1fr))`) agar tidak pernah wrap atau overflow pada desktop maupun mobile.
 - **Toolbar Armada (`FleetPanel`)**:
   - Search box (lebar dipersempit, `flex: 0 1 185px`), chip filter status, dan tombol khusus **`+ Rakit`** (aksen biru `var(--cobalt)`) berada sejajar dalam **satu container simetris**.
@@ -113,3 +121,8 @@ Seluruh akses perawatan dan fasilitas disatukan dalam panel **Depo & Balai Yasa*
 - **Menu berupa laman yang bergeser** (`src/ui/menu/`): Permainan Baru, Muat Simpanan, Akun Cloud, Galeri Armada, Panduan, dan Pengaturan dibuka sebagai laman penuh (`MenuPage`) yang bergeser masuk dari kanan, bukan jendela melayang. Kembali menggeser ke arah sebaliknya, juga lewat tombol atau gestur kembali perangkat (`useMenuPages`).
   - Hanya `transform` yang dianimasikan. Adegan latar dijeda dan kanvas 3D menunggu sampai laman tiba.
   - `Kurangi Animasi Dekoratif` dan setelan sistem `prefers-reduced-motion` mengganti laman tanpa geseran.
+
+## 10. Struktur CSS
+- Gaya dibagi per area di `src/styles/` dan diimpor berurutan oleh `src/styles/index.css`: `tokens`, `components`, `workspace`, `hud`, `phone`, `phone-apps`, `drawers`, `fleet`, `routes-timetable`, `depot-finance`, `research`, `missions`, `menu`, `editors`, `station3d`. Urutan impor menentukan aturan mana yang menang, jadi jangan diacak.
+- Aturan baru ditaruh di modul areanya. Warna, bayangan, dan ukuran HUD diambil dari variabel di `tokens.css`.
+- `src/ui/designGuards.test.ts` menggagalkan tes bila ada `backdrop-filter`, emoji dekoratif di antarmuka, atau modul CSS yang lupa diimpor.

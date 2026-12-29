@@ -384,6 +384,13 @@
   background: transparent;
 }
 
+/* Rupiah amounts need more room than counts do */
+@media (max-width: 560px) {
+  .gapeka-kpi-strip.has-money {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
 .gapeka-kpi-cell {
   display: flex;
   flex-direction: column;

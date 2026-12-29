@@ -32,8 +32,9 @@ import {
 } from '../sim/engine';
 import type { GovContractSchemeId } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
+import { StatusMark } from './Chips';
 import { PriceTag } from './PriceTag';
-import { formatRupiahCompact, formatRupiahExact } from './format';
+import { formatRupiahExact } from './format';
 import { PanelSideGuide } from './PanelSideGuide';
 
 const MAX_ACTIVE_QUEUE = 4; // Best practice: 1 Primary Mission + 3 Upcoming Active Missions
@@ -232,7 +233,7 @@ export function MissionPsoPanel({
                       {currentChapterMeta.badge} · {currentChapterMeta.title}
                     </div>
                     <div className="mission-hero-title">
-                      {claimedEntries.length} / {totalCount} Tuntas
+                      {claimedEntries.length} dari {totalCount} tuntas
                     </div>
                   </div>
                   {readyEntries.length > 0 && (
@@ -246,7 +247,7 @@ export function MissionPsoPanel({
                       }}
                     >
                       <Banknote size={14} />
-                      Klaim {readyEntries.length} (+{formatRupiahCompact(readyTotalMoney)})
+                      Klaim {readyEntries.length} <PriceTag amount={readyTotalMoney} signed size="xs" />
                     </button>
                   )}
                 </div>
@@ -325,7 +326,7 @@ export function MissionPsoPanel({
 
                             <div className="mission-reward-box">
                               <strong className="mono">
-                                +{formatRupiahCompact(primaryMission.mission.rewardMoney)}
+                                <PriceTag amount={primaryMission.mission.rewardMoney} signed size="xs" />
                               </strong>
                               <small>+{primaryMission.mission.rewardRep} Rep</small>
                             </div>
@@ -367,7 +368,7 @@ export function MissionPsoPanel({
                                 onClick={() => claimMilestone(primaryMission.mission.id)}
                               >
                                 <CheckCircle2 size={14} /> Klaim +
-                                {formatRupiahCompact(primaryMission.mission.rewardMoney)}
+                                <PriceTag amount={primaryMission.mission.rewardMoney} size="xs" />
                               </button>
                             ) : (
                               <button
@@ -412,7 +413,7 @@ export function MissionPsoPanel({
                                       </span>
                                     </div>
                                     <div className="mission-card-reward mono">
-                                      +{formatRupiahCompact(m.rewardMoney)}
+                                      <PriceTag amount={m.rewardMoney} signed size="xs" />
                                     </div>
                                   </div>
 
@@ -493,7 +494,7 @@ export function MissionPsoPanel({
                         <span className="mono mission-done-num">#{m.order}</span>
                         <strong className="mission-done-title">{m.title}</strong>
                         <span className="mono mission-done-reward">
-                          +{formatRupiahCompact(m.rewardMoney)}
+                          <PriceTag amount={m.rewardMoney} signed size="xs" />
                         </span>
                       </div>
                     ))
@@ -664,7 +665,7 @@ export function MissionPsoPanel({
                               title={`Singgah ${c.requiredStopStationIds.join(', ')} · Eko ≤ ${formatRupiahExact(ev.quote.maxEconomyFare)} · OTP ≥ ${ev.quote.minOtpPercent}%`}
                               style={{ fontSize: 10.5, color: 'var(--emerald)', fontWeight: 600 }}
                             >
-                              +{formatRupiahCompact(ev.quote.subsidyPerTrip)}/trip
+                              <PriceTag amount={ev.quote.subsidyPerTrip} signed suffix="per trip" size="xs" />
                             </span>
                           </div>
 
@@ -675,7 +676,7 @@ export function MissionPsoPanel({
                                   {c.routeActivated ? 'Relasi Aktif' : `Aktifkan ≤ H${c.activationDeadlineDay}`}
                                 </span>
                                 <strong>
-                                  {c.completedTrips}/{c.targetTrips} trip · Bonus {formatRupiahCompact(c.completionBonus)}
+                                  {c.completedTrips}/{c.targetTrips} trip · Bonus <PriceTag amount={c.completionBonus} size="xs" />
                                 </strong>
                               </div>
                               <div className="meter-track" style={{ marginTop: 4 }}>
@@ -690,7 +691,7 @@ export function MissionPsoPanel({
                             </div>
                           ) : c.status === 'completed' ? (
                             <div style={{ fontSize: 11.5, color: 'var(--emerald)', fontWeight: 800 }}>
-                              ✓ MoU Tuntas · Koridor Aktif Permanen
+                              <StatusMark ok /> MoU Tuntas · Koridor Aktif Permanen
                             </div>
                           ) : (
                             <div style={{ display: 'flex', gap: 6 }}>
@@ -703,7 +704,7 @@ export function MissionPsoPanel({
                               >
                                 <Landmark size={13} />
                                 {ev.canSign
-                                  ? `Teken MoU (${formatRupiahCompact(ev.quote.playerPaidUnlockRp)})`
+                                  ? <>Teken MoU <PriceTag amount={ev.quote.playerPaidUnlockRp} size="xs" /></>
                                   : ev.reason}
                               </button>
                               <button
@@ -774,7 +775,7 @@ export function MissionPsoPanel({
                         <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
                           <Banknote size={14} /> MODAL DI MUKA
                         </span>
-                        <span className="mono">+{formatRupiahCompact(c.upfrontGrant)}</span>
+                        <PriceTag amount={c.upfrontGrant} signed size="xs" />
                       </div>
                     )}
 
@@ -797,7 +798,7 @@ export function MissionPsoPanel({
                     <div style={{ fontSize: 11, color: 'var(--muted)' }}>
                       Ekonomi ≤{' '}
                       <strong className="mono" style={{ color: 'var(--ink)' }}>
-                        {formatRupiahExact(c.maxEconomyFare)}
+                        <PriceTag amount={c.maxEconomyFare} exact size="xs" />
                       </strong>{' '}
                       • OTP ≥{' '}
                       <strong className="mono" style={{ color: 'var(--ink)' }}>
@@ -805,14 +806,14 @@ export function MissionPsoPanel({
                       </strong>
                     </div>
                     <div style={{ fontSize: 11, color: 'var(--emerald)', fontWeight: 700 }}>
-                      Subsidi <strong className="mono">{formatRupiahCompact(c.subsidyPerTrip)}</strong>
+                      Subsidi <PriceTag amount={c.subsidyPerTrip} size="xs" />
                       /trip • Bonus{' '}
-                      <strong className="mono">{formatRupiahCompact(c.completionBonus)}</strong>
+                      <PriceTag amount={c.completionBonus} size="xs" />
                     </div>
 
                     {c.completed ? (
                       <div style={{ fontSize: 12, color: 'var(--emerald)', fontWeight: 800 }}>
-                        ✓ Kontrak Tuntas!
+                        <StatusMark ok /> Kontrak Tuntas!
                       </div>
                     ) : c.active ? (
                       <div>
@@ -846,7 +847,7 @@ export function MissionPsoPanel({
                         }}
                       >
                         {c.upfrontGrant > 0
-                          ? `Terima Kontrak (+${formatRupiahCompact(c.upfrontGrant)})`
+                          ? <>Terima Kontrak <PriceTag amount={c.upfrontGrant} signed size="xs" /></>
                           : 'Terima Kontrak'}
                       </button>
                     )}

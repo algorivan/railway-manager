@@ -1087,3 +1087,79 @@
   gap: 6px;
   margin-top: 8px;
 }
+
+.fleet-toolbar-search input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* Builder: locomotive on the left and coach catalog on the right when there is room */
+.fleet-builder-columns {
+  display: grid;
+  gap: 12px;
+  align-items: start;
+}
+
+.fleet-catalog-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 7px;
+}
+
+.fleet-builder-checkout {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow-float);
+}
+
+.fleet-builder-buy {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.fleet-builder-buy .game-btn.primary {
+  padding: 10px 16px;
+  font-size: 12px;
+  touch-action: manipulation;
+}
+
+@media (max-width: 560px) {
+  .fleet-builder-checkout {
+    flex-wrap: nowrap;
+    padding: 8px 10px;
+  }
+
+  .fleet-builder-buy .game-btn.primary {
+    padding: 10px 12px;
+  }
+}
+
+/* Low landscape phones: the summary scrolls along instead of covering the list */
+@media (max-height: 520px) {
+  .fleet-builder-checkout {
+    position: static;
+  }
+}
+
+@media (min-width: 1100px) {
+  .fleet-builder-columns {
+    grid-template-columns: minmax(320px, 2fr) minmax(0, 3fr);
+  }
+}

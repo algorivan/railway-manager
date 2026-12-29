@@ -77,12 +77,13 @@ import type {
   Route,
 } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
-import { formatRupiahCompact } from './format';
+import { DataChips, StatusMark } from './Chips';
 import { TrainDiningSummaryStrip } from './DiningRestorasiPanel';
 import { FleetMaintenanceDetail } from './FleetMaintenanceDetail';
 import { DoubleTractionIcon, FreightCommodityIcon } from './FreightIcons';
 import { InfoGuideButton } from './GuidebookPanel';
 import { DepartureSlotTile, IdleRouteSlotSelector } from './IdleDutyPicker';
+import { FullpageWorkspace } from './FullpageWorkspace';
 import { PanelSideGuide } from './PanelSideGuide';
 import { PriceTag } from './PriceTag';
 import { RealTrainUnitSvg } from './RealTrainUnitSvg';
@@ -518,11 +519,16 @@ export function FleetPanel() {
     (tab === 'list' && (game.tutorialStep === 6 || game.tutorialStep === 10));
 
   return (
-    <div className="game-panel-backdrop" onClick={() => setActivePanel(null)}>
-      <div
-        className={`panel-with-guide-shell ${showSideGuide ? 'has-guide' : ''}`}
-        onClick={(e) => e.stopPropagation()}
-      >
+    <FullpageWorkspace
+      label="Halaman Armada"
+      className="fleet-panel"
+      icon={<TrainFront size={16} />}
+      title="Armada"
+      info={<InfoGuideButton topic="ops" />}
+      metrics={<PriceTag amount={game.cash} prefix="Kas" total tone={game.cash < 0 ? 'cost' : 'price'} />}
+      guide={
+        showSideGuide && (
+          <>
         {tab === 'builder' && isStep2Guided && (
           <PanelSideGuide
             tag="PANDUAN RAKIT"
@@ -551,20 +557,11 @@ export function FleetPanel() {
             ]}
           />
         )}
-
-      <div className="game-panel fleet-panel" onClick={(e) => e.stopPropagation()}>
-        <div className="panel-header">
-          <div className="panel-title">
-            <TrainFront size={16} />
-            <span>Armada</span>
-            <InfoGuideButton topic="ops" />
-          </div>
-          <button type="button" className="panel-close" onClick={() => setActivePanel(null)}>
-            <X size={15} />
-          </button>
-        </div>
-
-        <div className="panel-tabs">
+          </>
+        )
+      }
+      tabs={
+        <>
           <button
             type="button"
             className={`tab-btn ${tab === 'list' ? 'active' : ''}`}
@@ -579,8 +576,9 @@ export function FleetPanel() {
           >
             Gudang &amp; Beli Satuan ({invCounts.total})
           </button>
-        </div>
-
+        </>
+      }
+    >
         <div className="panel-body">
           {tab === 'list' ? (
             <div className="card-grid">
@@ -608,8 +606,8 @@ export function FleetPanel() {
                         <div className="ops-inset" key={`${match.trainsetId}-${match.candidateRouteId}`}>
                           <div className="ops-line">
                             <div className="ops-summary">
-                              <strong>{match.trainLabel} / {match.candidateRouteName}</strong>
-                              <span className="mono">{match.candidateCorridor} / {match.sharedStationId} / {match.candidateWindowSummary}</span>
+                              <strong>{match.trainLabel}</strong>
+                              <DataChips items={[match.candidateRouteName, match.candidateCorridor, match.sharedStationId, match.candidateWindowSummary]} />
                             </div>
                             <button
                               type="button"
@@ -671,15 +669,6 @@ export function FleetPanel() {
                     value={fleetSearch}
                     onChange={(e) => setFleetSearch(e.target.value)}
                     placeholder="Cari armada..."
-                    style={{
-                      border: 'none',
-                      outline: 'none',
-                      background: 'transparent',
-                      fontSize: 11,
-                      fontWeight: 600,
-                      width: '100%',
-                      color: 'var(--ink)',
-                    }}
                   />
                   {fleetSearch && (
                     <button
@@ -1302,7 +1291,7 @@ export function FleetPanel() {
                                       title={
                                         canFit
                                           ? `Sambung 1× ${spec.name} dari Inventory Depo (Gratis)`
-                                          : 'Kapasitas tarik / beban lokomotif penuh'
+                                          : 'Beban lokomotif sudah penuh'
                                       }
                                       onClick={() => attachCarriageFromInventory(t.id, specId)}
                                     >
@@ -2442,7 +2431,8 @@ export function FleetPanel() {
                             </div>
                             <div style={{ flex: 1, minWidth: 0 }}>
                               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                                <strong style={{ fontSize: 12 }}>{cSpec.code} / {cSpec.name}</strong>
+                                <DataChips items={[cSpec.code]} />
+                                <strong style={{ fontSize: 12 }}>{cSpec.name}</strong>
                                 <span className="badge-tag mono" style={{ background: 'var(--emerald)', color: '#fff' }}>
                                   Stok ×{qty}
                                 </span>
@@ -2633,7 +2623,7 @@ export function FleetPanel() {
                                   color: isSelected ? '#0284c7' : 'var(--muted)',
                                 }}
                               >
-                                {isSelected ? '✓ Dipilih' : 'Pilih Depo KRL'}
+                                {isSelected ? <><StatusMark ok size={10} /> Dipilih</> : 'Pilih Depo KRL'}
                               </span>
                             ) : (
                               <span style={{ fontSize: 9.5, color: 'var(--muted)', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 3 }}>
@@ -2714,7 +2704,7 @@ export function FleetPanel() {
                               >
                                 <Lock size={9} />{' '}
                                 {corridorReady
-                                  ? `Buka (${formatRupiahCompact(by.unlockCost)})`
+                                  ? <>Buka <PriceTag amount={by.unlockCost} size="xs" /></>
                                   : `Jalur ${by.stationId}`}
                               </button>
                             )}
@@ -2761,7 +2751,7 @@ export function FleetPanel() {
                           border: `1px solid ${it.met ? 'var(--emerald)' : 'var(--rule)'}`,
                         }}
                       >
-                        {it.met ? '✓' : '○'} {it.label}
+                        <StatusMark ok={it.met} size={10} /> {it.label}
                       </span>
                     ))}
                   </div>
@@ -2978,6 +2968,7 @@ export function FleetPanel() {
                 )}
               </div>
 
+              <div className="fleet-builder-columns">
               <div className="game-card">
                 <label style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--muted)' }}>
                   NAMA RANGKAIAN
@@ -3188,7 +3179,7 @@ export function FleetPanel() {
                     </button>
                   </div>
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 7 }}>
+                <div className="fleet-catalog-grid">
                   {Object.values(CARRIAGE_CATALOG)
                     .filter((c) => {
                       if (builderMode === 'krl') {
@@ -3297,18 +3288,9 @@ export function FleetPanel() {
                 </div>
               </div>
 
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  gap: 10,
-                  flexWrap: 'wrap',
-                  padding: '10px 12px',
-                  background: 'var(--paper)',
-                  border: '1px solid var(--rule-soft)',
-                }}
-              >
+              </div>
+
+              <div className="fleet-builder-checkout">
                 <div>
                   <div style={{ fontSize: 10, color: 'var(--muted)', fontWeight: 800 }}>
                     {costInfo.savedFromInventory > 0 ? 'BIAYA TUNAI' : 'TOTAL'}
@@ -3324,11 +3306,11 @@ export function FleetPanel() {
                   </div>
                   {costInfo.savedFromInventory > 0 && (
                     <div className="mono" style={{ fontSize: 9.5, color: 'var(--emerald)', fontWeight: 700 }}>
-                      -{formatRupiahCompact(costInfo.savedFromInventory)} gudang
+                      <PriceTag amount={-costInfo.savedFromInventory} suffix="dari gudang" tone="profit" size="xs" />
                     </div>
                   )}
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <div className="fleet-builder-buy">
                   <div
                     role="group"
                     aria-label="Jumlah beli trainset"
@@ -3391,8 +3373,7 @@ export function FleetPanel() {
                           ? 'tutorial-highlight'
                           : ''
                     }`}
-                    style={{ padding: '10px 16px', fontSize: 12, touchAction: 'manipulation' }}
-                    disabled={!hasLockedParts && (missingKrlDepot || !metrics.isValid || needsContractOrder || game.cash < buildCost || (isStep2Guided && !tut2OrderReady))}
+                                        disabled={!hasLockedParts && (missingKrlDepot || !metrics.isValid || needsContractOrder || game.cash < buildCost || (isStep2Guided && !tut2OrderReady))}
                     onClick={hasLockedParts ? () => setActivePanel('research') : handleBuy}
                   >
                     {hasLockedParts
@@ -3416,8 +3397,6 @@ export function FleetPanel() {
             </>
           )}
         </div>
-      </div>
-      </div>
-    </div>
+    </FullpageWorkspace>
   );
 }

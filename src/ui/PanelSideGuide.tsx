@@ -1,3 +1,4 @@
+import { StatusMark } from './Chips';
 import type { ReactNode } from 'react';
 import { ClipboardList } from 'lucide-react';
 
@@ -57,7 +58,7 @@ export function PanelSideGuide({
                 fontSize: 9.5,
               }}
             >
-              {it.ok ? '✓' : '○'} {it.label}
+              <StatusMark ok={it.ok} size={10} /> {it.label}
             </span>
           ))}
         </div>

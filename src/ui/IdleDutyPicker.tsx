@@ -1,3 +1,4 @@
+import { DataChips } from './Chips';
 import { useState } from 'react';
 import { Check, Plus, Repeat, Route as RouteIcon, X } from 'lucide-react';
 import { sfx } from '../audio/sfx';
@@ -44,7 +45,7 @@ export function DepartureSlotTile({
         <strong className="mono">{slot.departureHHMM} <small>WIB</small></strong>
         <span className="ops-chip" data-tone={selected ? 'accent' : slot.isAvailable ? 'positive' : 'warning'}>{status}</span>
       </span>
-      <span className="mono">#{slot.tripNo} / {slot.originCode} → {slot.destCode}</span>
+      <DataChips items={[`#${slot.tripNo}`, `${slot.originCode} → ${slot.destCode}`]} />
       {note && (
         <span className="ops-slot-occupant" style={{ color: 'var(--cobalt)' }} title={note}>{note}</span>
       )}
@@ -258,10 +259,13 @@ export function IdleDutyPicker({
                 <div className="ops-line">
                   <div className="ops-summary">
                     <strong>{r.name}</strong>
-                    <span className="mono">
-                      {game.stations[r.stationIds[0]]?.code ?? r.stationIds[0]} / {game.stations[r.stationIds.at(-1) ?? '']?.code ?? r.stationIds.at(-1)}
-                    </span>
-                    <span className="mono">{sharedCode ? `${sharedCode} / ` : ''}{check.candidateWindowSummary}</span>
+                    <DataChips
+                      items={[
+                        `${game.stations[r.stationIds[0]]?.code ?? r.stationIds[0]} → ${game.stations[r.stationIds.at(-1) ?? '']?.code ?? r.stationIds.at(-1)}`,
+                        sharedCode,
+                        check.candidateWindowSummary,
+                      ]}
+                    />
                   </div>
                   {check.compatible ? (
                     <button
@@ -282,7 +286,7 @@ export function IdleDutyPicker({
                       style={{ padding: '3px 7px', fontSize: 9.5, flexShrink: 0 }}
                       onClick={() => adaptRouteForIdleTrain(train.id, r.id)}
                     >
-                      ⚡ +1 Frek
+                      <Plus size={10} /> 1 Frekuensi
                     </button>
                   ) : (
                     <span className="mono" style={{ fontSize: 9, color: 'var(--muted)', flexShrink: 0 }}>
@@ -311,7 +315,7 @@ export function IdleDutyPicker({
         </div>
       ) : (
         <div style={{ fontSize: 10, color: 'var(--muted)' }}>
-          Belum ada relasi terhubung di {anchorStationIds.map((id) => game.stations[id]?.code ?? id).join(' / ')}
+          Belum ada relasi terhubung di {anchorStationIds.map((id) => game.stations[id]?.code ?? id).join(', ')}
         </div>
       )}
 

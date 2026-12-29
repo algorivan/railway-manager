@@ -30,7 +30,6 @@ import { isExpansionUnlocked } from '../sim/researchTree';
 import type { GovContractSchemeId } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
 import { PriceTag } from './PriceTag';
-import { formatRupiahCompact } from './format';
 
 export function CorridorUnlockDrawer() {
   const selectedSegmentId = useGameStore((s) => s.selectedSegmentId);
@@ -323,11 +322,11 @@ export function CorridorUnlockDrawer() {
                 <Circle size={14} color="var(--rail-orange)" />
               )}
               <div className="cud-check-text">
-                <strong>Biaya Konsesi: {formatRupiahCompact(corridor.totalUnlockCost)}</strong>
+                <strong>Biaya Konsesi: <PriceTag amount={corridor.totalUnlockCost} size="xs" /></strong>
                 <small className="mono">
-                  Kas saat ini: {formatRupiahCompact(game.cash)}
+                  Kas saat ini: <PriceTag amount={game.cash} total size="xs" />
                   {!evalUnlock.hasCash
-                    ? ` (kurang ${formatRupiahCompact(corridor.totalUnlockCost - game.cash)})`
+                    ? <> kurang <PriceTag amount={corridor.totalUnlockCost - game.cash} size="xs" /></>
                     : ' · Siap bayar'}
                 </small>
               </div>
@@ -387,7 +386,7 @@ export function CorridorUnlockDrawer() {
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                   <span className="mono" style={{ fontSize: 10, color: 'var(--muted)', textDecoration: 'line-through' }}>
-                    {formatRupiahCompact(govEval.quote.fullCorridorCostRp)}
+                    <PriceTag amount={govEval.quote.fullCorridorCostRp} size="xs" />
                   </span>
                   <PriceTag amount={govEval.quote.playerPaidUnlockRp} tone="profit" size="xs" />
                 </div>
@@ -399,7 +398,7 @@ export function CorridorUnlockDrawer() {
               <div className="mono" style={{ fontSize: 9.5, color: 'var(--muted)', display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 <span>{govEval.quote.targetTrips} trip · {govEval.quote.contractDurationDays} hr</span>
                 <span>OTP ≥{govEval.quote.minOtpPercent}%</span>
-                <span>Eko ≤{formatRupiahCompact(govEval.quote.maxEconomyFare)}</span>
+                <span>Eko ≤<PriceTag amount={govEval.quote.maxEconomyFare} size="xs" /></span>
                 <span style={{ color: 'var(--vermilion)' }}>Clawback {govEval.quote.clawbackPct}%</span>
               </div>
 
@@ -411,7 +410,7 @@ export function CorridorUnlockDrawer() {
               >
                 <Landmark size={13} />
                 {govEval.canSign
-                  ? `Teken MoU & Buka (${formatRupiahCompact(govEval.quote.playerPaidUnlockRp)})`
+                  ? <>Teken MoU &amp; Buka <PriceTag amount={govEval.quote.playerPaidUnlockRp} size="xs" /></>
                   : govEval.reason}
               </button>
             </div>
@@ -430,10 +429,10 @@ export function CorridorUnlockDrawer() {
                 : !evalUnlock.reqsMet
                   ? 'Penuhi Syarat Operasi di Atas'
                   : !evalUnlock.hasCash
-                    ? `Kas Kurang (${formatRupiahCompact(corridor.totalUnlockCost)})`
+                    ? <>Kas Kurang <PriceTag amount={corridor.totalUnlockCost} size="xs" /></>
                     : corridor.isInactive
-                      ? `Reaktivasi Heritage (${formatRupiahCompact(corridor.totalUnlockCost)})`
-                      : `Buka Koridor Sekarang (${formatRupiahCompact(corridor.totalUnlockCost)})`}
+                      ? <>Reaktivasi Heritage <PriceTag amount={corridor.totalUnlockCost} size="xs" /></>
+                      : <>Buka Koridor Sekarang <PriceTag amount={corridor.totalUnlockCost} size="xs" /></>}
             </button>
             <button
               type="button"
@@ -452,7 +451,7 @@ export function CorridorUnlockDrawer() {
             <div className="cud-upgrade-box">
               <div className="cud-upgrade-head">
                 <strong>Upgrade ke Jalur Ganda (Double Track)</strong>
-                <span className="mono">{formatRupiahCompact(getDoubleTrackUpgradeCost(game, nextUpgradeSeg))}</span>
+                <PriceTag amount={getDoubleTrackUpgradeCost(game, nextUpgradeSeg)} size="xs" />
               </div>
               <p>
                 Petak <strong>{nextUpgradeSeg.name}</strong> · bebas antrean silang &amp; +10 km/j.
@@ -465,8 +464,8 @@ export function CorridorUnlockDrawer() {
               >
                 <TrendingUp size={14} />
                 {game.cash < getDoubleTrackUpgradeCost(game, nextUpgradeSeg)
-                  ? `Kas Kurang (${formatRupiahCompact(getDoubleTrackUpgradeCost(game, nextUpgradeSeg))})`
-                  : `Upgrade Jalur Ganda (${formatRupiahCompact(getDoubleTrackUpgradeCost(game, nextUpgradeSeg))})`}
+                  ? <>Kas Kurang <PriceTag amount={getDoubleTrackUpgradeCost(game, nextUpgradeSeg)} size="xs" /></>
+                  : <>Upgrade Jalur Ganda <PriceTag amount={getDoubleTrackUpgradeCost(game, nextUpgradeSeg)} size="xs" /></>}
               </button>
             </div>
           ) : (
@@ -527,7 +526,7 @@ export function CorridorUnlockDrawer() {
                     disabled={game.cash < getSegmentElectrificationCost(game, nextElecSeg)}
                     onClick={() => electrifySegment(nextElecSeg.id)}
                   >
-                    <Zap size={13} /> Petak Ini ({formatRupiahCompact(getSegmentElectrificationCost(game, nextElecSeg))})
+                    <Zap size={13} /> Petak Ini <PriceTag amount={getSegmentElectrificationCost(game, nextElecSeg)} size="xs" />
                   </button>
                   {corridorElecQuote.count > 1 && (
                     <button
@@ -537,7 +536,7 @@ export function CorridorUnlockDrawer() {
                       disabled={!corridorElecQuote.canElectrify}
                       onClick={() => electrifyCorridor(corridorElecQuote.segmentIds)}
                     >
-                      <Zap size={13} /> Semua {corridorElecQuote.count} Petak ({formatRupiahCompact(corridorElecQuote.totalCost)})
+                      <Zap size={13} /> Semua {corridorElecQuote.count} Petak <PriceTag amount={corridorElecQuote.totalCost} size="xs" />
                     </button>
                   )}
                 </div>
