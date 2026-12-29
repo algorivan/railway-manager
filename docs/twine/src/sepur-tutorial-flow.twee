@@ -224,10 +224,10 @@ Dokumen interaktif ini memetakan **seluruh alur tutorial 10 tahap**, **5 Story B
 
 <div class="meta-box">
 <strong>Engine Hook:</strong> <code>tutorialStep: 7 → 8</code> via <code>completeTutorialInspectAction()</code><br>
-<strong>Reward Otomatis:</strong> <strong>+Rp 10 M</strong> & <strong>+4 Reputasi</strong>
+<strong>Reward Otomatis:</strong> <strong>+Rp 3 M</strong> & <strong>+4 Reputasi</strong>
 </div>
 
-* [[Ketuk Kereta di Peta (+Rp 10 M, +4 Rep)->Tut_08_Kontrak_Ekspansi]]
+* [[Ketuk Kereta di Peta (+Rp 3 M, +4 Rep)->Tut_08_Kontrak_Ekspansi]]
 * [[Lewati Tutorial->Tut_Skip]]
 
 
@@ -235,11 +235,11 @@ Dokumen interaktif ini memetakan **seluruh alur tutorial 10 tahap**, **5 Story B
 (set: $cashM to $cashM + 10)\
 (set: $rep to $rep + 4)\
 (set: $stepLabel to "8/10 · Kontrak Ekspansi")\
-## Tahap 8/10 · Terima Kontrak (+Rp 25 M)
+## Tahap 8/10 · Terima Kontrak (+Rp 3 M di muka)
 
 <div class="advisor-card advisor-wibowo">
 <strong>Pak Wibowo (Inspektur Perkeretaapian):</strong><br>
-"Kementerian menawarkan <strong>Kontrak Ekspansi Armada Perdana</strong> dengan suntikan modal di muka <strong>Rp 25 M</strong>. Buka menu <strong>Misi → Kontrak & Modal</strong> untuk menerimanya."
+"Kementerian menawarkan <strong>Kontrak Ekspansi Armada Perdana</strong> dengan suntikan modal di muka <strong>Rp 3 M</strong> dan <strong>Rp 12 M</strong> saat tuntas. Buka menu <strong>Misi → Kontrak & Modal</strong> untuk menerimanya."
 </div>
 
 <div class="meta-box">
@@ -248,7 +248,7 @@ Dokumen interaktif ini memetakan **seluruh alur tutorial 10 tahap**, **5 Story B
 <strong>Syarat Operasi:</strong> Tarif Eko ≤ Rp 110.000, OTP ≥ 78%, 5 trip (Bonus tuntas +Rp 6 M)
 </div>
 
-* [[Terima Kontrak PSO (+Rp 25 M di muka)->Tut_09_Rakit_Kontrak]]
+* [[Terima Kontrak PSO (+Rp 3 M di muka)->Tut_09_Rakit_Kontrak]]
 * [[Lewati Tutorial->Tut_Skip]]
 
 

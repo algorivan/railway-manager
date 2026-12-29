@@ -275,17 +275,17 @@ tw-link, .enchantment-link { color: #184a8c; font-weight: 800; text-decoration: 
 </div>
 <div class="dlg-bubble dlg-hendra">
 <div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior</span></div>
-"Kita bisa jalankan uji kalibrasi penuh agar meraih sertifikat keselamatan emas (+Rp 5 M &amp; +4 Rep), atau jalani pemeriksaan standar."
+"Kita bisa jalankan uji kalibrasi penuh agar meraih sertifikat keselamatan emas (+Rp 3,25 M &amp; +4 Rep), atau jalani pemeriksaan standar."
 </div>
 </div>
 
-* [[Jalankan uji kalibrasi penuh (-Rp 1,5 M → Hibah Keselamatan +Rp 5 M, +4 Rep)->SC18_A]]
+* [[Jalankan uji kalibrasi penuh (-Rp 1,5 M → Hibah Keselamatan +Rp 3,25 M, +4 Rep)->SC18_A]]
 * [[Jalani pemeriksaan standar saja (+1 Rep)->SC18_B]]
 
 
 :: SC18_A [outcome wibowo] {"position":"560,1220","size":"120,90"}
 ## Hasil #18A · Sertifikat Keselamatan Emas!
-<div class="dialogue-stack"><div class="dlg-bubble dlg-wibowo"><div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>"Hasil audit luar biasa! Kementerian memberikan hibah keselamatan bersih +Rp 3,5 M dan +4 Reputasi."</div></div>
+<div class="dialogue-stack"><div class="dlg-bubble dlg-wibowo"><div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>"Hasil audit luar biasa! Kementerian memberikan hibah keselamatan bersih +Rp 1,75 M dan +4 Reputasi."</div></div>
 * [[Kembali ke Katalog->Hub_Ops_Finance]]
 
 
@@ -391,7 +391,7 @@ tw-link, .enchantment-link { color: #184a8c; font-weight: 800; text-decoration: 
 <div class="dialogue-stack">
 <div class="dlg-bubble dlg-rania">
 <div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial · Ekspresi: Antusias</span></div>
-"Ada penawaran sewa kereta luar biasa (<strong>Charter Korporat</strong>) untuk rombongan konferensi nasional! Mereka siap membayar tunai <strong>+Rp 6 Miliar</strong>."
+"Ada penawaran sewa kereta luar biasa (<strong>Charter Korporat</strong>) untuk rombongan konferensi nasional! Mereka siap membayar tunai <strong>+Rp 3 Miliar</strong>."
 </div>
 <div class="dlg-bubble dlg-hendra">
 <div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior</span></div>
@@ -399,13 +399,13 @@ tw-link, .enchantment-link { color: #184a8c; font-weight: 800; text-decoration: 
 </div>
 </div>
 
-* [[Terima Charter Korporat (+Rp 6 M, -1.500 L solar, +2 Rep)->SC22_A]]
+* [[Terima Charter Korporat (+Rp 3 M, -1.500 L solar, +2 Rep)->SC22_A]]
 * [[Tolak sopan agar fokus penuh ke jadwal reguler (+1 Rep)->SC22_B]]
 
 
 :: SC22_A [outcome rania] {"position":"1300,580","size":"120,90"}
 ## Hasil #22A · Charter Korporat Sukses!
-<div class="dialogue-stack"><div class="dlg-bubble dlg-rania"><div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>"Pembayaran +Rp 6 Miliar resmi cair ke kas perusahaan dan rombongan puas berat dengan layanan kita!"</div></div>
+<div class="dialogue-stack"><div class="dlg-bubble dlg-rania"><div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>"Pembayaran +Rp 3 Miliar resmi cair ke kas perusahaan dan rombongan puas berat dengan layanan kita!"</div></div>
 * [[Kembali ke Katalog->Hub_Ops_Finance]]
 
 
@@ -455,17 +455,17 @@ tw-link, .enchantment-link { color: #184a8c; font-weight: 800; text-decoration: 
 </div>
 <div class="dlg-bubble dlg-rania">
 <div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>
-"Ini kesempatan emas membuka relasi baru atau menambah frekuensi perjalanan. Pemda setempat bahkan siap memberi insentif promosi +Rp 2 M."
+"Ini kesempatan emas membuka relasi baru atau menambah frekuensi perjalanan. Pemda setempat bahkan siap memberi insentif promosi +Rp 1 M."
 </div>
 </div>
 
-* [[Klaim insentif promosi (+Rp 2 M) & buka menu Rute->SC24_A]]
+* [[Klaim insentif promosi (+Rp 1 M) & buka menu Rute->SC24_A]]
 * [[Catat dulu, saya mau fokus optimalkan rute lama->SC24_B]]
 
 
 :: SC24_A [outcome rania] {"position":"1300,900","size":"120,90"}
 ## Hasil #24A · Insentif Cair!
-<div class="dialogue-stack"><div class="dlg-bubble dlg-rania"><div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>"Insentif promosi +Rp 2 Miliar masuk! Gunakan tab <strong>+ Relasi</strong> untuk menjemput pasar defisit tersebut."</div></div>
+<div class="dialogue-stack"><div class="dlg-bubble dlg-rania"><div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>"Insentif promosi +Rp 1 Miliar masuk! Gunakan tab <strong>+ Relasi</strong> untuk menjemput pasar defisit tersebut."</div></div>
 * [[Kembali ke Katalog->Hub_Ops_Finance]]
 
 
@@ -485,17 +485,17 @@ tw-link, .enchantment-link { color: #184a8c; font-weight: 800; text-decoration: 
 </div>
 <div class="dlg-bubble dlg-wibowo">
 <div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>
-"Operator dengan OTP stabil berhak mengajukan <strong>rebat TAC</strong> sebesar +Rp 3,5 Miliar dari pengelola prasarana!"
+"Operator dengan OTP stabil berhak mengajukan <strong>rebat TAC</strong> sebesar +Rp 1,75 Miliar dari pengelola prasarana!"
 </div>
 </div>
 
-* [[Ajukan Rebat TAC efisiensi (+Rp 3,5 M & buka Keuangan)->SC25_A]]
-* [[Alokasikan rebat langsung untuk bonus kru (+Rp 1,5 M & +3 Rep)->SC25_B]]
+* [[Ajukan Rebat TAC efisiensi (+Rp 1,75 M & buka Keuangan)->SC25_A]]
+* [[Alokasikan rebat langsung untuk bonus kru (+Rp 750 jt & +3 Rep)->SC25_B]]
 
 
 :: SC25_A [outcome rania] {"position":"1300,1060","size":"120,90"}
 ## Hasil #25A · Rebat TAC Disetujui
-<div class="dialogue-stack"><div class="dlg-bubble dlg-rania"><div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>"Rebat TAC +Rp 3,5 Miliar berhasil dicairkan! Margin harian kita makin kokoh."</div></div>
+<div class="dialogue-stack"><div class="dlg-bubble dlg-rania"><div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>"Rebat TAC +Rp 1,75 Miliar berhasil dicairkan! Margin harian kita makin kokoh."</div></div>
 * [[Kembali ke Katalog->Hub_Ops_Finance]]
 
 

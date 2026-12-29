@@ -428,15 +428,15 @@ export const TUTORIAL_STEP_BINDINGS: Record<Exclude<TutorialStep, 'done'>, Tutor
   8: {
     step: 8,
     sceneId: 'Act6_01_Kontrak_PSO',
-    objective: '8/10 · Terima Kontrak (+Rp 10 M)',
+    objective: '8/10 · Terima Kontrak (+Rp 3 M)',
     guidedChecklist:
-      '8/10 · Kontrak PSO: Misi / Kontrak PSO / Terima Kontrak Ekspansi (+Rp 10 miliar)',
+      '8/10 · Kontrak PSO: Misi / Kontrak PSO / Terima Kontrak Ekspansi (+Rp 3 miliar di muka)',
     primaryCtaLabel: 'Buka Misi / Kontrak PSO',
-    consequence: 'Kontrak ekspansi memberi Rp 10 miliar di muka + subsidi per trip dengan syarat tarif, OTP, dan rangkaian.',
+    consequence: 'Kontrak ekspansi memberi Rp 3 miliar di muka, subsidi per trip, dan Rp 12 miliar saat tuntas, dengan syarat tarif, OTP, dan rangkaian.',
     openPanel: 'missions',
     agreeReply: {
       id: 's8_agree',
-      text: 'Siap! Buka menu Misi dan terima Kontrak Ekspansi +Rp 10 M.',
+      text: 'Siap! Buka menu Misi dan terima Kontrak Ekspansi (+Rp 3 M di muka).',
       hint: 'Setuju · Buka Misi',
       kind: 'main',
     },

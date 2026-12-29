@@ -414,7 +414,7 @@ describe('Indonesia Railway Manager — Pure TypeScript Simulation Engine', () =
     expect(path!.stationIds[path!.stationIds.length - 1]).toBe('GRT');
   });
 
-  it('configures 24h timetable blocks and injects +Rp 12B upfront capital on expansion contract', () => {
+  it('configures 24h timetable blocks and pays 30% of the capital upfront on expansion contract', () => {
     let state = setupActiveTrainGame(55);
     const routeId = Object.keys(state.routes)[0];
 
@@ -432,7 +432,7 @@ describe('Indonesia Railway Manager — Pure TypeScript Simulation Engine', () =
 
     const cashBefore = state.cash;
     state = acceptPsoContractAction(state, 'PSO_EKSPANSI_PERDANA');
-    expect(state.cash - cashBefore).toBe(10_000_000_000);
+    expect(state.cash - cashBefore).toBe(3_000_000_000);
     expect(state.psoContracts['PSO_EKSPANSI_PERDANA'].active).toBe(true);
 
     // Local station-to-station fare override

@@ -29,6 +29,8 @@ import {
   ensureGovCoopState,
   evaluateGovContractForUi,
   formatSimClock,
+  hasFreePsoContractSlot,
+  MAX_ACTIVE_PSO_CONTRACTS,
 } from '../sim/engine';
 import type { GovContractSchemeId } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
@@ -165,8 +167,8 @@ export function MissionPsoPanel({
         {showPsoGuide && (
           <PanelSideGuide
             tag="KONTRAK PSO"
-            title="Modal Ekspansi +Rp 10 M"
-            instruction="Klik tombol Terima pada Kontrak Ekspansi (kotak merah) untuk mendapatkan modal +Rp 10 M + subsidi per trip."
+            title="Modal Ekspansi +Rp 3 M"
+            instruction="Klik tombol Terima pada Kontrak Ekspansi (kotak merah) untuk mendapatkan modal +Rp 3 M, subsidi per trip, dan Rp 12 M saat target tuntas."
           />
         )}
       <div className="game-panel mission-panel-compact" onClick={(e) => e.stopPropagation()}>
@@ -790,6 +792,7 @@ export function MissionPsoPanel({
                         className={`game-btn success ${
                           isHighlightTutorial ? 'tutorial-red-box' : ''
                         }`}
+                        disabled={!hasFreePsoContractSlot(game)}
                         onClick={() => {
                           acceptPsoContract(c.id);
                           if (isHighlightTutorial && useGameStore.getState().game?.tutorialStep === 9) {
@@ -797,7 +800,9 @@ export function MissionPsoPanel({
                           }
                         }}
                       >
-                        {c.upfrontGrant > 0
+                        {!hasFreePsoContractSlot(game)
+                          ? `Maks. ${MAX_ACTIVE_PSO_CONTRACTS} kontrak aktif`
+                          : c.upfrontGrant > 0
                           ? <>Terima Kontrak <PriceTag amount={c.upfrontGrant} signed size="xs" /></>
                           : 'Terima Kontrak'}
                       </button>

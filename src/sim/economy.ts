@@ -330,8 +330,8 @@ const CONVEX_ELASTICITY: Record<
   { lowExp: number; knee: number; highExp: number; cliff: number }
 > = {
   economy:   { lowExp: 1.45, knee: 1.05, highExp: 3.4, cliff: 2.15 },
-  executive: { lowExp: 0.75, knee: 1.15, highExp: 3.0, cliff: 2.3 },
-  luxury:    { lowExp: 0.45, knee: 1.25, highExp: 2.8, cliff: 2.45 },
+  executive: { lowExp: 0.95, knee: 1.1, highExp: 3.0, cliff: 2.3 },
+  luxury:    { lowExp: 0.8, knee: 1.12, highExp: 2.8, cliff: 2.45 },
 };
 
 // Benchmark boarding + per-km rates from railway-manager ECONOMY_RULES.md §3.1.1
@@ -892,6 +892,50 @@ export function calculatePowerLawElasticity(
   const effHighExp = cfg.highExp * Math.max(0.82, Math.min(1.25, modalElasticityMult));
   return atKnee * Math.pow(excess, -effHighExp);
 }
+
+/**
+ * Routes of the same service type between the same two terminals share one pool of passengers,
+ * so splitting a fleet over copies of a route does not create new demand.
+ */
+export function getDuplicateRouteDemandMultiplier(
+  state: Pick<GameState, 'routes'>,
+  route: Route
+): number {
+  const terminalKey = (r: Route) =>
+    [r.stationIds[0], r.stationIds[r.stationIds.length - 1]].sort().join('|');
+  const serviceType = (r: Route) =>
+    r.serviceType === 'freight' || r.serviceType === 'commuter' ? r.serviceType : 'intercity';
+  const key = terminalKey(route);
+  const twins = Object.values(state.routes).filter(
+    (r) => r.active && serviceType(r) === serviceType(route) && terminalKey(r) === key
+  ).length;
+  return twins <= 1 ? 1 : Math.max(0.25, Math.pow(twins, -0.45));
+}
+
+/** Upper bound of each daily profit bracket and the share the state takes inside it */
+const CONCESSION_LEVY_BRACKETS: Array<{ upToRp: number; rate: number }> = [
+  { upToRp: 3_000_000_000, rate: 0 },
+  { upToRp: 8_000_000_000, rate: 0.1 },
+  { upToRp: 20_000_000_000, rate: 0.22 },
+  { upToRp: 50_000_000_000, rate: 0.38 },
+  { upToRp: Infinity, rate: 0.55 },
+];
+
+/** Progressive concession levy (PNBP) on one day's profit. Losses and small profits pay nothing. */
+export function computeDailyConcessionLevy(dailyProfitRp: number): number {
+  let levy = 0;
+  let floor = 0;
+  for (const { upToRp, rate } of CONCESSION_LEVY_BRACKETS) {
+    if (dailyProfitRp <= floor) break;
+    levy += (Math.min(dailyProfitRp, upToRp) - floor) * rate;
+    floor = upToRp;
+  }
+  return Math.round(levy);
+}
+
+/** Load above ~113% of the seats is what passengers complain about */
+export const OVERCROWDING_COMPLAINT_THRESHOLD = 0.2;
+export const OVERCROWDING_REP_PENALTY = 0.15;
 
 /** Reputation erosion per trip when operator prices fares aggressively above fair benchmark */
 export function getFareGougingReputationPenalty(
@@ -1796,10 +1840,11 @@ export function evaluateRouteDynamicDemand(
       ).length
     );
   }
-  const saturationMultiplier =
-    overlappingRoutes <= 1
-      ? 1.0
-      : Number(Math.max(0.58, 1 / Math.pow(overlappingRoutes, 0.28)).toFixed(3));
+  const corridorOverlapMultiplier =
+    overlappingRoutes <= 1 ? 1.0 : Math.max(0.58, 1 / Math.pow(overlappingRoutes, 0.28));
+  const saturationMultiplier = Number(
+    (corridorOverlapMultiplier * getDuplicateRouteDemandMultiplier(state, route)).toFixed(3)
+  );
 
   const repEco = getReputationDemandMultiplier(state.reputation, 'economy');
   const repExec = getReputationDemandMultiplier(state.reputation, 'executive');
