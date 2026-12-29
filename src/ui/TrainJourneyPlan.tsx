@@ -1,13 +1,13 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Route as RouteIcon } from 'lucide-react';
 import { getTrainJourneyPlans, quoteTrainJourneyCompensation } from '../sim/engine';
 import type { GameState, JourneyChangeKind, TrainPendingTransition, Trainset } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
-import { formatRupiahExact } from './format';
+import { PriceTag } from './PriceTag';
 
 const options = [
   ['depot', 'Kembali ke Depo'],
-  ['divert', 'Alihkan Arah / Relasi'],
+  ['divert', 'Alihkan Arah atau Relasi'],
   ['blb', 'Berhenti Luar Biasa'],
 ] as const;
 
@@ -25,7 +25,7 @@ export function JourneyConfirmation({
   title, details, disabled, onClose, onConfirm,
 }: {
   title: string;
-  details: string[];
+  details: ReactNode[];
   disabled?: boolean;
   onClose: () => void;
   onConfirm: () => void;
@@ -45,7 +45,7 @@ export function JourneyConfirmation({
       onCancel={(event) => { event.preventDefault(); onClose(); }}
     >
       <h3 id={titleId}>{title}</h3>
-      {details.map((detail) => <p key={detail}>{detail}</p>)}
+      {details.map((detail, i) => <p key={i}>{detail}</p>)}
       <div className="ops-action-row ops-actions-end">
         <button type="button" className="game-btn" autoFocus onClick={onClose}>Batal</button>
         <button type="button" className="game-btn primary" disabled={disabled} onClick={onConfirm}>Konfirmasi</button>
@@ -88,7 +88,7 @@ export function TrainJourneyPlan({
         </button>
         {train.manualStopAtStation && (
           <span className="ops-chip" data-tone="warning" style={compact ? { alignSelf: 'center' } : undefined}>
-            BLB / Dinas dihentikan
+            Dinas dihentikan (BLB)
           </span>
         )}
       </div>
@@ -125,7 +125,7 @@ export function TrainJourneyPlan({
               {canDetour && <button type="button" className="game-btn" onClick={() => setConfirmDetour(true)}>Putar Lintasan Saat Ini</button>}
               {plans.filter((plan) => plan.journeyChange === 'divert').map((plan) => (
                 <button type="button" className="game-btn" key={planKey(plan)} onClick={() => setConfirmation(plan)}>
-                  {plan.summary} / {game.stations[plan.targetStationId]?.code ?? plan.targetStationId}
+                  {plan.summary} <span className="data-chip mono">{game.stations[plan.targetStationId]?.code ?? plan.targetStationId}</span>
                 </button>
               ))}
             </div>
@@ -156,11 +156,11 @@ export function TrainJourneyPlan({
           <JourneyConfirmation
             title={confirmation.summary}
             details={[
-              `Stasiun transisi / ${stationName}`,
+              `Stasiun transisi: ${stationName}`,
               consequences[journeyChange],
-              `Estimasi kompensasi ${quote.totalPassengers} penumpang / ${formatRupiahExact(quote.totalCost)}`,
+              <>Estimasi kompensasi {quote.totalPassengers} penumpang <PriceTag amount={quote.totalCost} exact total tone="cost" size="xs" /></>,
               ...(quote.totalPassengers ? [
-                `Refund ${formatRupiahExact(quote.ticketRefund)} / Bus pengganti ${formatRupiahExact(quote.busCost)}`,
+                <><PriceTag amount={quote.ticketRefund} prefix="Refund" exact total tone="cost" size="xs" /> <PriceTag amount={quote.busCost} prefix="Bus pengganti" exact total tone="cost" size="xs" /></>,
               ] : []),
               ...(!available ? ['Posisi kereta sudah berubah. Pilih rencana sekali lagi.'] : []),
             ]}

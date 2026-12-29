@@ -23,7 +23,7 @@ import {
 } from '../sim/travelinSearch';
 import type { GameState } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
-import { formatRupiahExact } from './format';
+import { PriceTag } from './PriceTag';
 import { SearchableSelect } from './SearchableSelect';
 
 const CLASS_FILTERS: Array<{ id: TravelinClassFilter; label: string }> = [
@@ -226,7 +226,7 @@ export function TravelinApp({
                           </small>
                         </div>
                         <span className="mono travelin-fare-opt-price">
-                          {formatRupiahExact(opt.price)}
+                          <PriceTag amount={opt.price} exact total size="xs" />
                         </span>
                       </button>
                     );
@@ -501,7 +501,7 @@ export function TravelinApp({
                       </div>
                       <div className="travelin-tc-price">
                         <small>Mulai</small>
-                        <strong className="mono">{formatRupiahExact(ticket.lowestPrice)}</strong>
+                        <PriceTag amount={ticket.lowestPrice} exact total size="sm" />
                       </div>
                     </div>
                   </button>

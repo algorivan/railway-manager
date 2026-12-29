@@ -35,17 +35,11 @@ import {
 import type { LoanProductId, Route } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
 import { DiningVendorHub } from './DiningRestorasiPanel';
+import { FullpageWorkspace } from './FullpageWorkspace';
 import { InfoGuideButton } from './GuidebookPanel';
 import { PriceTag } from './PriceTag';
-import { formatRupiahCompact } from './format';
 
 type ChartMetricMode = 'pnl' | 'cash' | 'margin';
-
-function formatSignedRupiah(amount: number): string {
-  if (amount > 0) return `+${formatRupiahCompact(amount)}`;
-  if (amount < 0) return `-${formatRupiahCompact(Math.abs(amount))}`;
-  return formatRupiahCompact(0);
-}
 
 function formatAxisRp(val: number): string {
   const abs = Math.abs(val);
@@ -149,7 +143,7 @@ function FinancialPerformanceChart({
       {/* Control Bar: Metric Switcher + Timeline Range */}
       {routeName ? (
         <div className="ops-section-heading">
-          <h3>Riwayat Keuangan / {routeName}</h3>
+          <h3>Riwayat Keuangan {routeName}</h3>
           <span className="ops-meta">Biaya langsung</span>
           <div className="fin-seg-group" role="group" aria-label="Riwayat relasi">
             {([['7H', '7 hari'], ['30H', '30 hari'], ['ALL', 'Semua']] as const).map(([id, label]) => (
@@ -220,19 +214,19 @@ function FinancialPerformanceChart({
             {activePoint.label.replace('*', '')}
           </span>
           <span>
-            Pendapatan <strong className="mono" style={{ color: 'var(--emerald)' }}>{formatRupiahCompact(activePoint.revenue)}</strong>
+            Pendapatan <PriceTag amount={activePoint.revenue} total tone="profit" size="xs" />
           </span>
           <span>
-            Biaya <strong className="mono" style={{ color: 'var(--vermilion)' }}>{formatRupiahCompact(activePoint.cost)}</strong>
+            Biaya <PriceTag amount={activePoint.cost} total tone="cost" size="xs" />
           </span>
           <span>
             Laba{' '}
             <strong className="mono" style={{ color: activePoint.netProfit >= 0 ? 'var(--emerald)' : 'var(--vermilion)' }}>
-              {formatSignedRupiah(activePoint.netProfit)}
+              <PriceTag amount={activePoint.netProfit} signed total size="xs" />
             </strong>
           </span>
           {!routeName && (
-            <span>Kas <strong className="mono" style={{ color: 'var(--cobalt)' }}>{formatRupiahCompact(activePoint.cash)}</strong></span>
+            <span>Kas <PriceTag amount={activePoint.cash} total tone="cost" size="xs" /></span>
           )}
           {deltaVsPrevPct !== null && (
             <span
@@ -561,20 +555,14 @@ export function StaffFinancePanel() {
   };
 
   return (
-    <div className="game-panel-backdrop" onClick={() => setActivePanel(null)}>
-      <div className="game-panel" onClick={(e) => e.stopPropagation()}>
-        <div className="panel-header">
-          <div className="panel-title">
-            <Wallet size={16} />
-            <span>Keuangan &amp; SDM</span>
-            <InfoGuideButton topic="economy" title="Panduan Keuangan & Kredit" />
-          </div>
-          <button type="button" className="panel-close" onClick={() => setActivePanel(null)}>
-            <X size={15} />
-          </button>
-        </div>
-
-        <div className="panel-tabs">
+    <FullpageWorkspace
+      label="Halaman Keuangan dan SDM"
+      icon={<Wallet size={16} />}
+      title="Keuangan & SDM"
+      info={<InfoGuideButton topic="economy" title="Panduan Keuangan & Kredit" />}
+      metrics={<PriceTag amount={game.cash} prefix="Kas" total tone={game.cash < 0 ? 'cost' : 'price'} />}
+      tabs={
+        <>
           <button type="button" className="tab-btn" onClick={() => setActivePanel('commuter')}>KRL</button>
           <button
             type="button"
@@ -631,23 +619,24 @@ export function StaffFinancePanel() {
             <UtensilsCrossed size={13} />
             Restorasi
           </button>
-        </div>
-
+        </>
+      }
+    >
         <div className="panel-body">
           {tab === 'finance' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div className="ws-stack">
               {/* 3 Soft-Touch Primary Finance Summary Cards */}
               <div className="gapeka-kpi-strip" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
                 <div className="gapeka-kpi-cell">
                   <span className="gapeka-kpi-label">Pendapatan</span>
                   <strong className="mono" style={{ fontSize: 15, color: 'var(--emerald)' }}>
-                    {formatRupiahCompact(analysis.estDailyRevenue)}
+                    <PriceTag amount={analysis.estDailyRevenue} total plain />
                   </strong>
                 </div>
                 <div className="gapeka-kpi-cell">
                   <span className="gapeka-kpi-label">Biaya</span>
                   <strong className="mono" style={{ fontSize: 15, color: 'var(--vermilion)' }}>
-                    {formatRupiahCompact(analysis.estDailyCost)}
+                    <PriceTag amount={analysis.estDailyCost} total plain />
                   </strong>
                 </div>
                 <div className="gapeka-kpi-cell">
@@ -659,11 +648,12 @@ export function StaffFinancePanel() {
                       color: analysis.estDailyProfit >= 0 ? 'var(--emerald)' : 'var(--vermilion)',
                     }}
                   >
-                    {formatSignedRupiah(analysis.estDailyProfit)}
+                    <PriceTag amount={analysis.estDailyProfit} signed total plain />
                   </strong>
                 </div>
               </div>
 
+              <div className="fin-overview">
               {/* Consulting-Style Timeline Performance Chart */}
               <FinancialPerformanceChart
                 points={series.points}
@@ -674,6 +664,7 @@ export function StaffFinancePanel() {
                 deltaVsPrevPct={series.deltaVsPrevPct}
               />
 
+              <div className="ws-stack">
               {/* Compact 5-Segment Cost Mix Bar (BBM, TAC, KRU, SERVIS, INFRA) */}
               <div className="game-card" style={{ padding: '7px 10px', gap: 5 }}>
                 {analysis.estDailyCost > 0 && (
@@ -705,41 +696,41 @@ export function StaffFinancePanel() {
                 >
                   <div>
                     <span style={{ color: '#b45309', fontWeight: 700 }}>BBM {netFuelPct}%</span>
-                    <div style={{ fontWeight: 800 }}>{formatRupiahCompact(analysis.estDailyFuelCost)}</div>
+                    <div style={{ fontWeight: 800 }}><PriceTag amount={analysis.estDailyFuelCost} total size="xs" /></div>
                   </div>
                   {hasLaaCost && (
                     <div>
                       <span style={{ color: '#0284c7', fontWeight: 700 }}>LAA {netElecPct}%</span>
-                      <div style={{ fontWeight: 800 }}>{formatRupiahCompact(analysis.estDailyElectricityCost)}</div>
+                      <div style={{ fontWeight: 800 }}><PriceTag amount={analysis.estDailyElectricityCost} total size="xs" /></div>
                     </div>
                   )}
                   <div>
                     <span style={{ color: 'var(--cobalt)', fontWeight: 700 }}>TAC {netTacPct}%</span>
-                    <div style={{ fontWeight: 800 }}>{formatRupiahCompact(analysis.estDailyTacCost)}</div>
+                    <div style={{ fontWeight: 800 }}><PriceTag amount={analysis.estDailyTacCost} total size="xs" /></div>
                   </div>
                   <div>
                     <span style={{ color: '#0f766e', fontWeight: 700 }}>KRU {netCrewPct}%</span>
-                    <div style={{ fontWeight: 800 }}>{formatRupiahCompact(analysis.estDailyCrewCost)}</div>
+                    <div style={{ fontWeight: 800 }}><PriceTag amount={analysis.estDailyCrewCost} total size="xs" /></div>
                   </div>
                   <div>
                     <span style={{ color: 'var(--muted)', fontWeight: 700 }}>SERVIS {netMaintPct}%</span>
-                    <div style={{ fontWeight: 800 }}>{formatRupiahCompact(analysis.estDailyMaintCost)}</div>
+                    <div style={{ fontWeight: 800 }}><PriceTag amount={analysis.estDailyMaintCost} total size="xs" /></div>
                   </div>
                   <div>
                     <span style={{ color: '#7c3aed', fontWeight: 700 }}>INFRA {netInfraPct}%</span>
                     <div style={{ fontWeight: 800 }}>
-                      {formatRupiahCompact(analysis.estDailyInfraUpkeepCost)}
+                      <PriceTag amount={analysis.estDailyInfraUpkeepCost} total size="xs" />
                     </div>
                   </div>
                 </div>
                 {analysis.infraUpkeep.govSubsidySavings > 0 && (
                   <div className="mono" style={{ fontSize: 9.2, color: 'var(--emerald)', fontWeight: 700 }}>
-                    Subsidi Upkeep MoU Pemerintah hemat {formatRupiahCompact(analysis.infraUpkeep.govSubsidySavings)} · hr
+                    Subsidi Upkeep MoU Pemerintah hemat <PriceTag amount={analysis.infraUpkeep.govSubsidySavings} total size="xs" /> · hr
                   </div>
                 )}
                 {(analysis.infraUpkeep.freightTerminals ?? 0) > 0 && (
                   <div className="mono" style={{ fontSize: 9.2, color: '#b45309', fontWeight: 700 }}>
-                    Termasuk Upkeep Terminal Barang: {formatRupiahCompact(analysis.infraUpkeep.freightTerminals ?? 0)} · hr
+                    Termasuk Upkeep Terminal Barang: <PriceTag amount={analysis.infraUpkeep.freightTerminals ?? 0} total size="xs" /> · hr
                   </div>
                 )}
               </div>
@@ -768,31 +759,33 @@ export function StaffFinancePanel() {
                   <div>
                     <span style={{ color: 'var(--cobalt)', fontWeight: 700 }}>Tiket KA</span>
                     <div style={{ fontWeight: 800 }}>
-                      {formatRupiahCompact(analysis.todayBreakdown.ticket)}
+                      <PriceTag amount={analysis.todayBreakdown.ticket} total size="xs" />
                     </div>
                   </div>
                   <div>
                     <span style={{ color: '#b45309', fontWeight: 700 }}>Pendapatan KA Barang</span>
                     <div style={{ fontWeight: 800, color: '#b45309' }}>
-                      {formatRupiahCompact(analysis.todayBreakdown.freight)}
+                      <PriceTag amount={analysis.todayBreakdown.freight} total size="xs" />
                     </div>
                   </div>
                   <div>
                     <span style={{ color: '#0f766e', fontWeight: 700 }}>Restorasi</span>
                     <div style={{ fontWeight: 800 }}>
-                      {formatRupiahCompact(analysis.todayBreakdown.dining)}
+                      <PriceTag amount={analysis.todayBreakdown.dining} total size="xs" />
                     </div>
                   </div>
                   <div>
-                    <span style={{ color: 'var(--emerald)', fontWeight: 700 }}>PSO / Subsidi</span>
+                    <span style={{ color: 'var(--emerald)', fontWeight: 700 }}>PSO dan Subsidi</span>
                     <div style={{ fontWeight: 800 }}>
-                      {formatRupiahCompact(analysis.todayBreakdown.pso + analysis.todayBreakdown.govSubsidy)}
+                      <PriceTag amount={analysis.todayBreakdown.pso + analysis.todayBreakdown.govSubsidy} total size="xs" />
                     </div>
                   </div>
                 </div>
               </div>
 
-              {analysis.todayBreakdown.electricity > 0 && <div className="game-card">Listrik KRL · {formatRupiahCompact(analysis.todayBreakdown.electricity)}</div>}
+              {analysis.todayBreakdown.electricity > 0 && <div className="game-card">Listrik KRL · <PriceTag amount={analysis.todayBreakdown.electricity} total size="xs" /></div>}
+              </div>
+              </div>
               {/* Search, Filter & Sort Controls */}
               {analysis.routes.length > 0 && (
                 <div className="game-card" style={{ padding: '10px 12px', gap: 8 }}>
@@ -994,7 +987,7 @@ export function StaffFinancePanel() {
                             >
                               {r.profitStatus !== 'nonaktif' &&
                                 (r.estDailyProfit >= 0 ? <TrendingUp size={12} /> : <TrendingDown size={12} />)}
-                              {r.profitStatus === 'nonaktif' ? '—' : formatSignedRupiah(r.estDailyProfit)}
+                              {r.profitStatus === 'nonaktif' ? '—' : <PriceTag amount={r.estDailyProfit} signed total plain />}
                             </div>
                             <div className="mono" style={{ fontSize: 8.5, color: 'var(--muted)' }}>
                               LF {r.loadFactorPct}%
@@ -1032,29 +1025,29 @@ export function StaffFinancePanel() {
                             </div>
                           )}
 
-                          <div className="gapeka-kpi-strip" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
+                          <div className="gapeka-kpi-strip has-money">
                             <div className="gapeka-kpi-cell">
                               <span className="gapeka-kpi-label" style={{ color: '#b45309' }}>BBM {fuelPct}%</span>
                               <strong className="mono" style={{ fontSize: 10.5 }}>
-                                {formatRupiahCompact(r.estDailyFuelCost)}
+                                <PriceTag amount={r.estDailyFuelCost} total size="xs" />
                               </strong>
                             </div>
                             <div className="gapeka-kpi-cell">
                               <span className="gapeka-kpi-label" style={{ color: 'var(--cobalt)' }}>TAC {tacPct}%</span>
                               <strong className="mono" style={{ fontSize: 10.5 }}>
-                                {formatRupiahCompact(r.estDailyTacCost)}
+                                <PriceTag amount={r.estDailyTacCost} total size="xs" />
                               </strong>
                             </div>
                             <div className="gapeka-kpi-cell">
                               <span className="gapeka-kpi-label" style={{ color: '#0f766e' }}>KRU {crewPct}%</span>
                               <strong className="mono" style={{ fontSize: 10.5 }}>
-                                {formatRupiahCompact(r.estDailyCrewCost)}
+                                <PriceTag amount={r.estDailyCrewCost} total size="xs" />
                               </strong>
                             </div>
                             <div className="gapeka-kpi-cell">
                               <span className="gapeka-kpi-label">SERVIS {maintPct}%</span>
                               <strong className="mono" style={{ fontSize: 10.5 }}>
-                                {formatRupiahCompact(r.estDailyMaintCost)}
+                                <PriceTag amount={r.estDailyMaintCost} total size="xs" />
                               </strong>
                             </div>
                           </div>
@@ -1074,7 +1067,7 @@ export function StaffFinancePanel() {
                           >
                             <span>
                               Total Pendapatan{' '}
-                              <strong className="mono" style={{ color: 'var(--cobalt)' }}>{formatRupiahCompact(r.lifetimeRevenue)}</strong>
+                              <PriceTag amount={r.lifetimeRevenue} total tone="cost" size="xs" />
                             </span>
                             <span className="mono">
                               {r.lifetimePassengers.toLocaleString('id-ID')} pax
@@ -1110,7 +1103,7 @@ export function StaffFinancePanel() {
           )}
 
           {tab === 'bank' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div className="ws-stack">
               {/* Credit Profile Hero */}
               <div
                 className="game-card highlight"
@@ -1164,29 +1157,29 @@ export function StaffFinancePanel() {
                   </div>
                 )}
 
-                <div className="gapeka-kpi-strip" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
+                <div className="gapeka-kpi-strip has-money">
                   <div className="gapeka-kpi-cell">
                     <span className="gapeka-kpi-label">LIMIT</span>
                     <strong className="mono" style={{ fontSize: 11.5 }}>
-                      {formatRupiahCompact(credit.creditLimit)}
+                      <PriceTag amount={credit.creditLimit} total plain />
                     </strong>
                   </div>
                   <div className="gapeka-kpi-cell">
                     <span className="gapeka-kpi-label">TERSEDIA</span>
                     <strong className="mono" style={{ fontSize: 11.5, color: 'var(--emerald)' }}>
-                      {formatRupiahCompact(credit.availableCredit)}
+                      <PriceTag amount={credit.availableCredit} total plain />
                     </strong>
                   </div>
                   <div className="gapeka-kpi-cell">
                     <span className="gapeka-kpi-label">UTANG</span>
                     <strong className="mono" style={{ fontSize: 11.5, color: 'var(--rail-orange)' }}>
-                      {formatRupiahCompact(credit.totalDebt)}
+                      <PriceTag amount={credit.totalDebt} total plain />
                     </strong>
                   </div>
                   <div className="gapeka-kpi-cell">
                     <span className="gapeka-kpi-label">CICILAN/HR</span>
                     <strong className="mono" style={{ fontSize: 11.5, color: 'var(--vermilion)' }}>
-                      {formatRupiahCompact(credit.dailyDebtServiceRp)}
+                      <PriceTag amount={credit.dailyDebtServiceRp} total plain />
                     </strong>
                   </div>
                 </div>
@@ -1227,11 +1220,11 @@ export function StaffFinancePanel() {
                               Sisa {loan.remainingDays} hr · {loan.dailyRatePct}%/hr
                             </span>
                           </div>
-                          <PriceTag amount={loan.principalRemaining} tone="cost" size="xs" />
+                          <PriceTag amount={loan.principalRemaining} total tone="cost" size="xs" />
                         </div>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                           <span className="mono" style={{ fontSize: 10, color: 'var(--muted)' }}>
-                            Cicilan: <strong>{formatRupiahCompact(dayInstallment)}</strong> · hr (bunga {formatRupiahCompact(dayInterest)})
+                            Cicilan <PriceTag amount={dayInstallment} total suffix="per hari" size="xs" /> Bunga <PriceTag amount={dayInterest} total size="xs" />
                           </span>
                           <button
                             type="button"
@@ -1240,7 +1233,7 @@ export function StaffFinancePanel() {
                             style={{ padding: '4px 10px', fontSize: 10.5 }}
                             onClick={() => repayLoanEarly(loan.id)}
                           >
-                            Lunasi ({formatRupiahCompact(repay.totalCost)})
+                            Lunasi <PriceTag amount={repay.totalCost} total size="xs" />
                           </button>
                         </div>
                       </div>
@@ -1253,7 +1246,7 @@ export function StaffFinancePanel() {
               <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--muted)', textTransform: 'uppercase' }}>
                 Produk Kredit Bank &amp; Obligasi
               </div>
-              <div className="card-grid">
+              <div className="card-grid ws-columns">
                 {LOAN_PRODUCTS.map((prod) => {
                   const chosenAmt = selectedLoanAmt[prod.id] ?? prod.principalOptionsRp[0];
                   const quote = quoteLoanProduct(game, prod.id, chosenAmt);
@@ -1291,16 +1284,16 @@ export function StaffFinancePanel() {
                                 setSelectedLoanAmt((prev) => ({ ...prev, [prod.id]: amt }));
                               }}
                             >
-                              {formatRupiahCompact(amt)}
+                              <PriceTag amount={amt} total size="xs" />
                             </button>
                           ))}
                         </div>
                       )}
 
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                        <PriceTag amount={quote.principalRp} tone="profit" size="xs" />
+                        <PriceTag amount={quote.principalRp} total tone="profit" size="xs" />
                         <span className="mono" style={{ fontSize: 10, color: 'var(--muted)' }}>
-                          Cicilan awal <strong>{formatRupiahCompact(quote.day1InstallmentRp)}</strong> · Bunga ~{quote.estEffectiveTotalPct}%
+                          Cicilan awal <PriceTag amount={quote.day1InstallmentRp} total size="xs" /> · Bunga ~{quote.estEffectiveTotalPct}%
                         </span>
                       </div>
 
@@ -1311,7 +1304,7 @@ export function StaffFinancePanel() {
                         onClick={() => takeLoan(prod.id, chosenAmt)}
                       >
                         <Building2 size={13} />
-                        {quote.ok ? `Ajukan ${formatRupiahCompact(chosenAmt)}` : quote.reason}
+                        {quote.ok ? <>Ajukan <PriceTag amount={chosenAmt} total size="xs" /></> : quote.reason}
                       </button>
                     </div>
                   );
@@ -1325,7 +1318,7 @@ export function StaffFinancePanel() {
             const trustMult = getFinancialPolicyTrustMultiplier(policy);
             const unpaidAccidents = (game.accidentIncidents ?? []).filter((a) => !a.compensationPaid);
             return (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div className="ws-masonry">
                 <div className="game-card highlight" style={{ gap: 6 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <strong style={{ fontSize: 12.5, color: 'var(--cobalt)' }}>
@@ -1338,7 +1331,7 @@ export function StaffFinancePanel() {
                   <div style={{ fontSize: 10.5, color: 'var(--muted)' }}>
                     Kompensasi dibayar hari ini:{' '}
                     <strong className="mono" style={{ color: 'var(--vermilion)' }}>
-                      {formatRupiahCompact(f.todayCompensationCost ?? 0)}
+                      <PriceTag amount={f.todayCompensationCost ?? 0} total size="xs" />
                     </strong>
                   </div>
                 </div>
@@ -1439,7 +1432,7 @@ export function StaffFinancePanel() {
                   <div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
                       <span>Santunan Kematian Kecelakaan</span>
-                      <strong className="mono">{formatRupiahCompact(policy.accidentCompensationPerVictim)}/korban</strong>
+                      <PriceTag amount={policy.accidentCompensationPerVictim} total suffix="per korban" size="xs" />
                     </div>
                     <input
                       type="range"
@@ -1488,7 +1481,7 @@ export function StaffFinancePanel() {
                             disabled={game.cash < cost}
                             onClick={() => payAccidentCompensation(acc.id)}
                           >
-                            Bayar {formatRupiahCompact(cost)}
+                            Bayar <PriceTag amount={cost} total size="xs" />
                           </button>
                         </div>
                       );
@@ -1500,11 +1493,11 @@ export function StaffFinancePanel() {
           })()}
 
           {tab === 'staff' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div className="ws-masonry">
               <div className="game-card highlight">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                   <span style={{ fontSize: 11, fontWeight: 800, color: 'var(--muted)' }}>
-                    KUOTA KRU (Rp 12 jt/org)
+                    KUOTA KRU <PriceTag amount={12_000_000} suffix="per orang" size="xs" />
                   </span>
                   <span
                     className="badge-tag"
@@ -1575,7 +1568,7 @@ export function StaffFinancePanel() {
                     Moral {game.staff.morale}%
                   </span>
                   <span className="mono" style={{ fontSize: 11, color: 'var(--cobalt)', fontWeight: 800 }}>
-                    {formatRupiahCompact(dailyPayroll)}/hr
+                    <PriceTag amount={dailyPayroll} total suffix="per hari" size="xs" />
                   </span>
                 </div>
                 <div className="meter-track">
@@ -1630,13 +1623,13 @@ export function StaffFinancePanel() {
                   Akumulasi Pendapatan
                 </span>
                 <span className="mono" style={{ fontSize: 13, fontWeight: 800, color: 'var(--cobalt)' }}>
-                  {formatRupiahCompact(f.lifetimeRevenue)}
+                  <PriceTag amount={f.lifetimeRevenue} total size="xs" />
                 </span>
               </div>
 
               <button
                 type="button"
-                className="game-btn danger"
+                className="game-btn danger ws-end-action"
                 onClick={() => {
                   if (window.confirm('Reset save dan mulai perusahaan baru?')) {
                     void resetGame();
@@ -1650,7 +1643,6 @@ export function StaffFinancePanel() {
 
           {tab === 'dining' && <DiningVendorHub />}
         </div>
-      </div>
-    </div>
+    </FullpageWorkspace>
   );
 }

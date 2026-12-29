@@ -24,7 +24,7 @@ export const GUIDEBOOK_SECTIONS: GuideSection[] = [
         ],
       },
       {
-        heading: '2. Maintenance Berkala (P1, P3, P6, P12) / Depo',
+        heading: '2. Maintenance Berkala (P1, P3, P6, P12) di Depo',
         points: [
           'Mengikuti siklus 12 langkah: P1 → P1 → P3 → P1 → P1 → P6 → P1 → P1 → P3 → P1 → P1 → P12.',
           'Dihitung mana yang tercapai lebih dulu: 30 hari kalender atau batas jarak seri lokomotif (CC 201 & BB 304: 15.000 km; CC 203: 17.500 km; CC 206: 20.000 km).',
@@ -33,7 +33,7 @@ export const GUIDEBOOK_SECTIONS: GuideSection[] = [
         ],
       },
       {
-        heading: '3. Overhaul / Maintenance Akhir (PA) / Balai Yasa',
+        heading: '3. Overhaul PA di Balai Yasa',
         points: [
           'Dilakukan di Balai Yasa setiap 2 tahun (720 hari) untuk CC 201/BB 304 (350k km) & CC 203 (400k km), atau 4 tahun (1.440 hari) untuk CC 206 (450k km).',
           'Memakai bay khusus Balai Yasa (terpisah dari Bengkel Depo), durasi 72 jam sim, biaya 15% harga beli lokomotif, dan mereset seluruh siklus.',
@@ -91,7 +91,7 @@ export const GUIDEBOOK_SECTIONS: GuideSection[] = [
         heading: 'Pindah Jalur & Langsir Manual',
         points: [
           'Buka drawer stasiun atau kereta untuk melihat isi Jalur 1..N secara real-time.',
-          'Klik kereta pada jalur terisi lalu pilih jalur kosong untuk Pindah Jalur, atau klik Ke Depo / Langsir ke Peron untuk mengatur emplasemen secara manual.',
+          'Klik kereta pada jalur terisi lalu pilih jalur kosong untuk Pindah Jalur, atau klik Ke Depo atau Langsir ke Peron untuk mengatur emplasemen secara manual.',
         ],
       },
     ],
@@ -102,7 +102,7 @@ export const GUIDEBOOK_SECTIONS: GuideSection[] = [
     title: 'Kereta Penolong (NR), Hambatan & Insiden',
     items: [
       {
-        heading: 'Kereta Penolong (NR) / Prioritas Utama #1',
+        heading: 'Kereta Penolong (NR), prioritas utama',
         points: [
           'Ditempatkan di Depo Stasiun Besar dan dikerahkan langsung ke titik kereta BLB atau hambatan jalur.',
           'NR memiliki prioritas tertinggi: melaju tanpa silang atau disusul (kereta reguler otomatis mengalah di stasiun).',
@@ -256,7 +256,7 @@ export const GUIDEBOOK_SECTIONS: GuideSection[] = [
         ],
       },
       {
-        heading: '3. Hire KOL / Influencer PR & Risiko Backfire #ad',
+        heading: '3. Sewa KOL dan Influencer PR & Risiko Backfire #ad',
         points: [
           'Anda dapat mengontrak 8 KOL/influencer untuk meredam keluhan atau kampanye promosi rute sesuai profil audiens masing-masing.',
           'Perhatikan indikator risiko (Aman, Waspada #ad, Rawan Buzzer): menyewa artis atau akun meme saat OTP rendah (<75%) atau akar masalah berat belum beres berisiko tinggi dicap buzzer bayaran (#ad) dan memicu krisis viral baru.',

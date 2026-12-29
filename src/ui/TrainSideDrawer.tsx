@@ -61,7 +61,6 @@ import {
 import { getStationStablingTracks, getTracksOffLimits } from '../sim/stationTrackRoles';
 import type { GameState, LiveryStyle, RescueUnit, Trainset } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
-import { formatRupiahCompact } from './format';
 import { DoubleTractionIcon, FreightCommodityIcon } from './FreightIcons';
 import { PriceTag } from './PriceTag';
 import { FleetMaintenanceDetail } from './FleetMaintenanceDetail';
@@ -713,12 +712,12 @@ export function TrainsetEditor({
           <div className="tsd-editor-warn">{metrics.warnings[0]}</div>
         ) : cashShort ? (
           <div className="tsd-editor-warn">
-            Kas kurang ({formatRupiahCompact(costInfo.cashCost)})
+            Kas kurang <PriceTag amount={costInfo.cashCost} total size="xs" />
           </div>
         ) : (
           <div className="mono tsd-editor-cost">
             {costInfo.cashCost > 0
-              ? `Biaya ${formatRupiahCompact(costInfo.cashCost)}`
+              ? <PriceTag amount={costInfo.cashCost} prefix="Biaya" total size="xs" />
               : 'Gratis (pakai stok atau susun ulang)'}
             {costInfo.usedFromDepotCount > 0 ? ` · Gudang -${costInfo.usedFromDepotCount}` : ''}
             {costInfo.returnedToDepotCount > 0 ? ` · Gudang +${costInfo.returnedToDepotCount}` : ''}
@@ -1583,7 +1582,7 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
                     </span>
                     {est && (
                       <span className="mono" style={{ fontSize: 9, color: 'var(--ink)', fontWeight: 700 }}>
-                        {est.rescueUnit.code} · ~{est.etaMin}m · {formatRupiahCompact(est.dispatchFee)}
+                        {est.rescueUnit.code} · ~{est.etaMin}m · <PriceTag amount={est.dispatchFee} size="xs" />
                       </span>
                     )}
                   </div>
@@ -1637,7 +1636,7 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
                         disabled={game.cash < train.breakdownFixCost}
                         onClick={() => repairBreakdown(train.id)}
                       >
-                        Evakuasi ({formatRupiahCompact(train.breakdownFixCost)})
+                        Evakuasi <PriceTag amount={train.breakdownFixCost} size="xs" />
                       </button>
                     )}
                     {(train.blbPendingPaxResolution || ((train.delayMin ?? 0) >= 120 && paxCount > 0)) && (
@@ -2396,7 +2395,7 @@ function RescueTrainDetails({ game, rescueUnit }: { game: GameState; rescueUnit:
                         dispatchRescueUnit(bt.id, rescueUnit.id);
                       }}
                     >
-                      Kerahkan ({formatRupiahCompact(est.dispatchFee)})
+                      Kerahkan <PriceTag amount={est.dispatchFee} size="xs" />
                     </button>
                   ) : (
                     <button
@@ -2447,7 +2446,7 @@ function RescueTrainDetails({ game, rescueUnit }: { game: GameState; rescueUnit:
                         dispatchRescueToHazard(hz.id, rescueUnit.id);
                       }}
                     >
-                      Evakuasi ({formatRupiahCompact(RESCUE_DISPATCH_FEE)})
+                      Evakuasi <PriceTag amount={RESCUE_DISPATCH_FEE} size="xs" />
                     </button>
                   )}
                 </div>

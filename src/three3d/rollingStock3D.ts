@@ -164,6 +164,8 @@ function resolveLiveryPalette(
 
 export interface TrainConsist3DHandle {
   group: THREE.Group;
+  /** Every vehicle from front to rear, centred on its own length */
+  units: ReadonlyArray<{ group: THREE.Object3D; lengthM: number }>;
   totalLengthM: number;
   isElectric: boolean;
   wheelSets: THREE.Object3D[];
@@ -1761,6 +1763,7 @@ export function buildTrainConsist3D(
 
   return {
     group: root,
+    units: unitPlacements,
     totalLengthM,
     isElectric,
     wheelSets,

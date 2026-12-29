@@ -12,7 +12,7 @@ import {
 import { isExpansionUnlocked, isIntermodalLv3Unlocked } from '../sim/researchTree';
 import type { FreightCommodityId, GameState, Route } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
-import { formatRupiahCompact } from './format';
+import { PriceTag } from './PriceTag';
 import { FreightCommodityIcon, FreightTerminalIcon } from './FreightIcons';
 
 const COMMODITY_ORDER: FreightCommodityId[] = [
@@ -88,7 +88,7 @@ function TerminalQuickCard({
               buildOrUpgradeFreightTerminal(stationId);
             }}
           >
-            {ft.level === 0 ? 'Bangun Lv 1' : `Upgrade Lv ${nextLv}`} ({formatRupiahCompact(cost)})
+            {ft.level === 0 ? 'Bangun Lv 1' : `Upgrade Lv ${nextLv}`} <PriceTag amount={cost} size="xs" />
           </button>
         ))}
     </div>
@@ -428,9 +428,9 @@ export function FreightContractsBoard({ game }: { game: GameState }) {
             </div>
             <div className="mono" style={{ display: 'flex', justifyContent: 'space-between', fontSize: 9.2 }}>
               <strong>
-                {Math.round(c.deliveredTons).toLocaleString('id-ID')} / {c.targetTons.toLocaleString('id-ID')} ton ({pct}%)
+                {Math.round(c.deliveredTons).toLocaleString('id-ID')} dari {c.targetTons.toLocaleString('id-ID')} ton ({pct}%)
               </strong>
-              <span style={{ color: 'var(--emerald)' }}>Bonus +{formatRupiahCompact(c.completionBonusRp)}</span>
+              <PriceTag amount={c.completionBonusRp} prefix="Bonus" tone="profit" signed size="xs" />
             </div>
           </div>
         );
@@ -464,7 +464,7 @@ export function FreightContractsBoard({ game }: { game: GameState }) {
                   {c.partnerName} · {c.fromId} → {c.toId} · Target {c.targetTons.toLocaleString('id-ID')}t ({c.durationDays} hr)
                 </div>
                 <div className="mono" style={{ fontSize: 9, color: 'var(--emerald)' }}>
-                  DP +{formatRupiahCompact(c.upfrontGrantRp)} · Bonus +{formatRupiahCompact(c.completionBonusRp)} · Penalti -{formatRupiahCompact(c.breachPenaltyRp)}
+                  <PriceTag amount={c.upfrontGrantRp} prefix="DP" tone="profit" signed size="xs" /> <PriceTag amount={c.completionBonusRp} prefix="Bonus" tone="profit" signed size="xs" /> <PriceTag amount={-c.breachPenaltyRp} prefix="Penalti" tone="fee" total size="xs" />
                 </div>
               </div>
               <button

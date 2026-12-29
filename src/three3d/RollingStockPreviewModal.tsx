@@ -320,7 +320,7 @@ export function RollingStockPreviewModal({
             {[
               { label: 'Atap (Roof & HVAC)', value: showRoof, toggle: () => setShowRoof((v) => !v) },
               { label: 'Underframe & Tangki', value: showUnderframe, toggle: () => setShowUnderframe((v) => !v) },
-              { label: 'Interior (Kursi / Kabin)', value: showInterior, toggle: () => setShowInterior((v) => !v) },
+              { label: 'Interior (Kursi & Kabin)', value: showInterior, toggle: () => setShowInterior((v) => !v) },
             ].map((row) => (
               <button
                 key={row.label}
@@ -401,8 +401,7 @@ export function RollingStockPreviewModal({
         position: 'fixed',
         inset: 0,
         zIndex: 90,
-        background: 'rgba(15, 23, 42, 0.78)',
-        backdropFilter: 'blur(6px)',
+        background: 'rgba(15, 23, 42, 0.86)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',

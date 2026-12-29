@@ -8,7 +8,6 @@ import {
   Plus,
   Search,
   Wrench,
-  X,
   Zap,
 } from 'lucide-react';
 import { sfx } from '../audio/sfx';
@@ -42,8 +41,10 @@ import {
 } from '../sim/facilities';
 import { CARRIAGE_CATALOG, LOCO_CATALOG } from '../sim/javaData';
 import { useGameStore, type DepotHubTab } from '../store/useGameStore';
-import { formatRupiahCompact, formatRupiahExact } from './format';
+import { DataChips } from './Chips';
+import { formatRupiahCompact } from './format';
 import { InfoGuideButton } from './GuidebookPanel';
+import { FullpageWorkspace } from './FullpageWorkspace';
 import { PanelSideGuide } from './PanelSideGuide';
 import { PriceTag } from './PriceTag';
 import { RealTrainUnitSvg } from './RealTrainUnitSvg';
@@ -246,12 +247,14 @@ export function DepotFuelPanel() {
   const showFuelGuide = tab === 'maintenance' && game.tutorialStep === 5;
 
   return (
-    <div className="game-panel-backdrop" onClick={() => setActivePanel(null)}>
-      <div
-        className={`panel-with-guide-shell ${showFuelGuide ? 'has-guide' : ''}`}
-        onClick={(e) => e.stopPropagation()}
-      >
-        {showFuelGuide && (
+    <FullpageWorkspace
+      label="Halaman Depo dan Balai Yasa"
+      icon={<Fuel size={16} />}
+      title="Depo & Balai Yasa"
+      info={<InfoGuideButton topic="depo_by" />}
+      metrics={<PriceTag amount={game.cash} prefix="Kas" total tone={game.cash < 0 ? 'cost' : 'price'} />}
+      guide={
+        showFuelGuide && (
           <PanelSideGuide
             tag={`ISI BBM ${fuelRedStep}/2`}
             title="Panduan Isi Solar Depo"
@@ -274,21 +277,10 @@ export function DepotFuelPanel() {
               </button>
             }
           />
-        )}
-
-        <div className="game-panel" onClick={(e) => e.stopPropagation()}>
-          <div className="panel-header">
-            <div className="panel-title">
-              <Fuel size={16} />
-              <span>Depo &amp; Balai Yasa</span>
-              <InfoGuideButton topic="depo_by" />
-            </div>
-            <button type="button" className="panel-close" onClick={() => setActivePanel(null)}>
-              <X size={15} />
-            </button>
-          </div>
-
-          <div className="panel-tabs">
+        )
+      }
+      tabs={
+        <>
           <button type="button" className="tab-btn" onClick={() => setActivePanel('commuter')}>KRL</button>
             <button
               type="button"
@@ -318,12 +310,13 @@ export function DepotFuelPanel() {
             >
               Gudang ({invCounts.total})
             </button>
-          </div>
-
+        </>
+      }
+    >
           <div className="panel-body">
             {/* TAB 1: PERAWATAN, SOLAR & TANGGAP DARURAT */}
             {tab === 'maintenance' && (
-              <>
+              <div className="ws-masonry">
                 <div
                   className={`game-card highlight${
                     game.tutorialStep === 5 && fuelRedStep === 2 ? ' tutorial-red-box' : ''
@@ -359,7 +352,7 @@ export function DepotFuelPanel() {
 
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
                     <span className="mono">
-                      <strong>{Math.round(fuel.currentLiters).toLocaleString('id-ID')} L</strong> /{' '}
+                      <strong>{Math.round(fuel.currentLiters).toLocaleString('id-ID')} L</strong> dari{' '}
                       {fuel.maxCapacityLiters.toLocaleString('id-ID')} L
                     </span>
                     <span style={{ color: 'var(--muted)', fontSize: 11 }}>
@@ -391,7 +384,7 @@ export function DepotFuelPanel() {
                             if (wasStep5) setActivePanel(null);
                           }}
                         >
-                          {label} ({formatRupiahCompact(cost)})
+                          {label} <PriceTag amount={cost} size="xs" />
                         </button>
                       );
                     })}
@@ -440,7 +433,7 @@ export function DepotFuelPanel() {
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <span style={{ fontSize: 12, fontWeight: 800 }}>HARGA SOLAR INDUSTRI</span>
                     <span className="mono" style={{ fontSize: 14, fontWeight: 800, color: priceStatus.color }}>
-                      {formatRupiahExact(fuel.marketPricePerLiter)}/L · {priceStatus.label}
+                      <PriceTag amount={fuel.marketPricePerLiter} exact suffix="per L" size="xs" /> · {priceStatus.label}
                     </span>
                   </div>
 
@@ -485,7 +478,7 @@ export function DepotFuelPanel() {
                     <ArrowUpCircle size={13} />
                     {tankUpgrade.isMax
                       ? 'Tangki Maksimal (1.000.000 L)'
-                      : `Upgrade ${(tankUpgrade.nextCapacityLiters / 1000).toLocaleString('id-ID')}k L (${formatRupiahCompact(tankUpgradeCost)})`}
+                      : <>Upgrade {(tankUpgrade.nextCapacityLiters / 1000).toLocaleString('id-ID')}k L <PriceTag amount={tankUpgradeCost} size="xs" /></>}
                   </button>
                 </div>
 
@@ -508,7 +501,7 @@ export function DepotFuelPanel() {
                     >
                       {fuel.serviceSlotLevel >= 5
                         ? 'Maks'
-                        : `+1 Slot (${formatRupiahCompact(slotUpgradeCost)})`}
+                        : <>+1 Slot <PriceTag amount={slotUpgradeCost} size="xs" /></>}
                     </button>
                   </div>
 
@@ -627,7 +620,7 @@ export function DepotFuelPanel() {
                         disabled={balaiYasaLevel >= 5 || game.cash < balaiYasaUpgradeCost}
                         onClick={upgradeBalaiYasaSlots}
                       >
-                        {balaiYasaLevel >= 5 ? 'Maks' : `+1 Bay (${formatRupiahCompact(balaiYasaUpgradeCost)})`}
+                        {balaiYasaLevel >= 5 ? 'Maks' : <>+1 Bay <PriceTag amount={balaiYasaUpgradeCost} size="xs" /></>}
                       </button>
                     </div>
                   </div>
@@ -693,7 +686,7 @@ export function DepotFuelPanel() {
                               style={{ padding: '4px 8px', fontSize: 10 }}
                               onClick={() => sendToMaintenance(t.id, 'auto', undefined, 'PA')}
                             >
-                              Kirim PA ({formatRupiahCompact(paSpec.costRp)})
+                              Kirim PA <PriceTag amount={paSpec.costRp} size="xs" />
                             </button>
                           </div>
                         );
@@ -771,7 +764,7 @@ export function DepotFuelPanel() {
                                 {kindLabel} · {inc.trainName} ({inc.totalCasualties} Korban)
                               </strong>
                               <div className="mono" style={{ fontSize: 9.5, color: 'var(--ink)' }}>
-                                Santunan: {formatRupiahCompact(inc.compensationAmount)}
+                                Santunan: <PriceTag amount={inc.compensationAmount} size="xs" />
                               </div>
                             </div>
                             <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
@@ -883,7 +876,7 @@ export function DepotFuelPanel() {
                                 disabled={game.cash < est.dispatchFee}
                                 onClick={() => dispatchRescueUnit(bt.id)}
                               >
-                                Kirim {est.rescueUnit.code} ({formatRupiahCompact(est.dispatchFee)})
+                                Kirim {est.rescueUnit.code} <PriceTag amount={est.dispatchFee} size="xs" />
                               </button>
                             )}
                           </div>
@@ -1000,17 +993,17 @@ export function DepotFuelPanel() {
                         disabled={!selectedRescueDepotId || game.cash < RESCUE_UNIT_PURCHASE_COST}
                         onClick={() => buyRescueUnit(selectedRescueDepotId)}
                       >
-                        <Plus size={11} /> Beli NR ({formatRupiahCompact(RESCUE_UNIT_PURCHASE_COST)})
+                        <Plus size={11} /> Beli NR <PriceTag amount={RESCUE_UNIT_PURCHASE_COST} size="xs" />
                       </button>
                     </div>
                   )}
                 </div>
-              </>
+              </div>
             )}
 
             {/* TAB 2: MASTER-DETAIL DEPO (SCALABLE FOR MANY UNLOCKED STATIONS) */}
             {tab === 'depo' && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div className="ws-stack">
                 <div className="fleet-toolbar">
                   <div className="fleet-toolbar-search">
                     <Search size={13} color="var(--muted)" />
@@ -1042,17 +1035,9 @@ export function DepotFuelPanel() {
                   </div>
                 </div>
 
+                <div className="ws-master-detail">
                 {/* Compact Scalable Depo Grid Selector */}
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fill, minmax(130px, 1fr))',
-                    gap: 6,
-                    maxHeight: 168,
-                    overflowY: 'auto',
-                    paddingRight: 2,
-                  }}
-                >
+                <div className="ws-master-list">
                   {filteredDepots.map((st) => {
                     const stabledCount = trains.filter(
                       (t) =>
@@ -1073,16 +1058,8 @@ export function DepotFuelPanel() {
                           sfx.click();
                           setSelectedDepotId(st.id);
                         }}
-                        style={{
-                          textAlign: 'left',
-                          padding: '7px 8px',
-                          borderRadius: 9,
-                          background: isSelected ? 'var(--cobalt-soft)' : 'var(--paper)',
-                          border: `1.5px solid ${isSelected ? 'var(--cobalt)' : 'var(--rule-soft)'}`,
-                          cursor: 'pointer',
-                          display: 'grid',
-                          gap: 3,
-                        }}
+                        className={`ws-master-tile${isSelected ? ' is-selected' : ''}`}
+                        aria-pressed={isSelected}
                       >
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                           <strong className="mono" style={{ fontSize: 11, color: 'var(--ink)' }}>
@@ -1205,7 +1182,7 @@ export function DepotFuelPanel() {
                               disabled={game.cash < platformUpgradeCost}
                               onClick={() => upgradeStationPlatforms(activeDepot.id)}
                             >
-                              +1 Peron ({formatRupiahCompact(platformUpgradeCost)})
+                              +1 Peron <PriceTag amount={platformUpgradeCost} size="xs" />
                             </button>
                           ) : (
                             <span className="mono" style={{ fontSize: 10, color: 'var(--emerald)', fontWeight: 700 }}>
@@ -1331,12 +1308,13 @@ export function DepotFuelPanel() {
                     Depo tidak ditemukan
                   </div>
                 )}
+                </div>
               </div>
             )}
 
             {/* TAB 3: MASTER-DETAIL BALAI YASA (6 CANONICAL WORKSHOPS) */}
             {tab === 'balai_yasa' && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div className="ws-stack">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                   <div style={{ display: 'flex', gap: 5 }}>
                     {(
@@ -1360,13 +1338,8 @@ export function DepotFuelPanel() {
                   <InfoGuideButton topic="depo_by" />
                 </div>
 
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fill, minmax(155px, 1fr))',
-                    gap: 6,
-                  }}
-                >
+                <div className="ws-master-detail">
+                <div className="ws-master-list">
                   {filteredBalaiYasa.map((by) => {
                     const isSelected = activeBalaiYasa?.id === by.id;
                     const activeHere = activeBalaiYasaMaint.filter(
@@ -1380,26 +1353,8 @@ export function DepotFuelPanel() {
                           sfx.click();
                           setSelectedById(by.id);
                         }}
-                        style={{
-                          textAlign: 'left',
-                          padding: '8px 9px',
-                          borderRadius: 9,
-                          background: isSelected
-                            ? by.unlocked
-                              ? 'var(--rail-orange-soft)'
-                              : 'var(--surface-alt)'
-                            : 'var(--paper)',
-                          border: `1.5px solid ${
-                            isSelected
-                              ? by.unlocked
-                                ? 'var(--rail-orange)'
-                                : 'var(--cobalt)'
-                              : 'var(--rule-soft)'
-                          }`,
-                          cursor: 'pointer',
-                          display: 'grid',
-                          gap: 3,
-                        }}
+                        className={`ws-master-tile${isSelected ? ' is-selected' : ''}${by.unlocked ? ' tone-orange' : ''}`}
+                        aria-pressed={isSelected}
                       >
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
                           <strong style={{ fontSize: 11, color: by.unlocked ? '#b45309' : 'var(--muted)' }}>
@@ -1423,7 +1378,7 @@ export function DepotFuelPanel() {
                           {by.name.replace('Balai Yasa ', '')}
                         </div>
                         <div className="mono" style={{ fontSize: 9, color: 'var(--muted)' }}>
-                          {by.unlocked ? `PA aktif: ${activeHere}` : formatRupiahCompact(by.unlockCost)}
+                          {by.unlocked ? `PA aktif: ${activeHere}` : <PriceTag amount={by.unlockCost} size="xs" />}
                         </div>
                       </button>
                     );
@@ -1512,7 +1467,7 @@ export function DepotFuelPanel() {
                               >
                                 {balaiYasaLevel >= 5
                                   ? `Bay PA Maks (${balaiYasaSlots})`
-                                  : `+1 Bay PA (${formatRupiahCompact(balaiYasaUpgradeCost)})`}
+                                  : <>+1 Bay PA <PriceTag amount={balaiYasaUpgradeCost} size="xs" /></>}
                               </button>
                             </div>
 
@@ -1550,13 +1505,14 @@ export function DepotFuelPanel() {
                           >
                             <Lock size={12} />{' '}
                             {corridorReady
-                              ? `Buka ${activeBalaiYasa.name} (${formatRupiahCompact(activeBalaiYasa.unlockCost)})`
+                              ? <>Buka {activeBalaiYasa.name} <PriceTag amount={activeBalaiYasa.unlockCost} size="xs" /></>
                               : `Buka Jalur ${activeBalaiYasa.stationId} Terlebih Dahulu`}
                           </button>
                         )}
                       </div>
                     );
                   })()}
+                </div>
               </div>
             )}
 
@@ -1653,7 +1609,8 @@ export function DepotFuelPanel() {
                               </div>
                               <div style={{ flex: 1 }}>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                                  <strong style={{ fontSize: 11.5 }}>{spec.code} / {spec.name}</strong>
+                                  <DataChips items={[spec.code]} />
+                                  <strong style={{ fontSize: 11.5 }}>{spec.name}</strong>
                                   <span className="badge-tag mono" style={{ background: 'var(--emerald)', color: '#fff' }}>
                                     ×{qty}
                                   </span>
@@ -1708,8 +1665,6 @@ export function DepotFuelPanel() {
               </div>
             )}
           </div>
-        </div>
-      </div>
-    </div>
+    </FullpageWorkspace>
   );
 }

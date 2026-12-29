@@ -8,7 +8,7 @@ import {
 } from '../sim/engine';
 import type { GameState } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
-import { formatRupiahCompact } from './format';
+import { PriceTag } from './PriceTag';
 
 export function PhoneOperationsGuide({
   game,
@@ -62,11 +62,11 @@ export function PhoneOperationsGuide({
           <section className="phone-operations-card priority">
             <span className="phone-operations-tag"><CircleAlert size={14} /> Emergency</span>
             <h3>{formatTrainServiceLabel(game, brokenTrain)} mogok</h3>
-            {emergencyLocation && <p>{emergencyLocation} / {Math.round(brokenTrain.delayMin ?? 0)} menit delay</p>}
+            {emergencyLocation && <p>{emergencyLocation}, delay {Math.round(brokenTrain.delayMin ?? 0)} menit.</p>}
             <p>{assignedRescue
               ? `${assignedRescue.code} sudah ditugaskan. Pantau pemulihan dari Detail KA.`
               : rescueEstimate
-                ? `${rescueEstimate.rescueUnit.code} tersedia / estimasi ${rescueEstimate.etaMin} menit / ${formatRupiahCompact(rescueEstimate.dispatchFee)}.`
+                ? <>{rescueEstimate.rescueUnit.code} tersedia, estimasi {rescueEstimate.etaMin} menit <PriceTag amount={rescueEstimate.dispatchFee} size="xs" /></>
                 : 'NR belum tersedia. Buka Detail KA untuk melihat opsi pemulihan yang aktif.'}</p>
             <p>Buka Detail KA. Pilih Kirim NR jika tersedia, lalu cek Jadwal saat lintas pulih.</p>
             <button type="button" className="game-btn primary" onClick={() => {
@@ -102,7 +102,7 @@ export function PhoneOperationsGuide({
           <section className="phone-operations-card">
             <span className="phone-operations-tag"><CalendarClock size={14} /> Special Event</span>
             <h3>Sambungan 12 Menit</h3>
-            <p>{station.name} / {connection.inbound.trainName} tiba {connection.inbound.etaHHMM} / {connection.outbound.trainName} berangkat {connection.outbound.etaHHMM}.</p>
+            <p>{station.name}: {connection.inbound.trainName} tiba {connection.inbound.etaHHMM}, {connection.outbound.trainName} berangkat {connection.outbound.etaHHMM}.</p>
             <div className="phone-operations-options">
               <button type="button" className="phone-reply-chip main" onClick={() => {
                 setResult({
@@ -147,11 +147,11 @@ export function PhoneOperationsGuide({
             <span className="phone-operations-tag"><TrainFront size={14} /> Growth</span>
             <h3>{marginAlert ? marginAlert.routeName : hasRelasi ? 'Tinjau Layanan' : 'Buka Relasi Perdana'}</h3>
             {marginAlert && (
-              <p>Proyeksi okupansi {Math.round(marginAlert.loadFactorPct)}% / laba {formatRupiahCompact(marginAlert.estDailyProfit)} per hari.</p>
+              <p>Proyeksi okupansi {Math.round(marginAlert.loadFactorPct)}%, laba <PriceTag amount={marginAlert.estDailyProfit} total suffix="per hari" size="xs" /></p>
             )}
             <p>{hasRelasi
               ? 'Buka Keuangan. Bandingkan pendapatan, BBM, kru, dan Maintenance sebelum menambah frekuensi.'
-              : 'Buka Rute / + Relasi. Cek demand sebelum menetapkan asal dan tujuan.'}</p>
+              : 'Buka Rute lalu + Relasi. Cek demand sebelum menetapkan asal dan tujuan.'}</p>
             <button type="button" className="game-btn primary" onClick={() => {
               if (hasRelasi) setActivePanel('staff');
               else useGameStore.getState().openRoutePanelTab('new');

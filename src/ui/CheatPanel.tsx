@@ -15,7 +15,7 @@ import { formatSimClock, getTempoMultiplier } from '../sim/engine';
 import { DYNAMIC_SCENARIOS } from '../sim/scenarioEvents';
 import { useGameStore } from '../store/useGameStore';
 import { SearchableSelect } from './SearchableSelect';
-import { formatRupiahCompact } from './format';
+import { PriceTag } from './PriceTag';
 
 const SPEED_OPTIONS: Array<{ mult: number; label: string }> = [
   { mult: 0, label: 'Jeda' },
@@ -37,12 +37,7 @@ const TIME_SKIP_OPTIONS: Array<{ min: number; label: string }> = [
   { min: 1440, label: '+24 Jam (1 Hari)' },
 ];
 
-const CASH_PRESETS: Array<{ amount: number; label: string }> = [
-  { amount: 10_000_000_000, label: '+Rp 10 M' },
-  { amount: 50_000_000_000, label: '+Rp 50 M' },
-  { amount: 250_000_000_000, label: '+Rp 250 M' },
-  { amount: 1_000_000_000_000, label: '+Rp 1 T' },
-];
+const CASH_PRESETS = [10_000_000_000, 50_000_000_000, 250_000_000_000, 1_000_000_000_000];
 
 /**
  * Sandbox / Cheat Utility Modal:
@@ -113,7 +108,7 @@ export function CheatPanel() {
                   color: '#ffffff',
                 }}
               >
-                {timeSpeedMultiplier === 0 ? '⏸ JEDA' : `${effectiveTempo}× REALTIME`}
+                {timeSpeedMultiplier === 0 ? 'JEDA' : `${effectiveTempo}× REALTIME`}
               </span>
             </div>
 
@@ -174,20 +169,20 @@ export function CheatPanel() {
                 <span>TAMBAH SALDO KAS</span>
               </div>
               <span className="mono" style={{ fontSize: 13, fontWeight: 800, color: 'var(--emerald)' }}>
-                {formatRupiahCompact(game.cash)}
+                <PriceTag amount={game.cash} total size="sm" />
               </span>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6 }}>
-              {CASH_PRESETS.map((p) => (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 6 }}>
+              {CASH_PRESETS.map((amount) => (
                 <button
-                  key={p.amount}
+                  key={amount}
                   type="button"
                   className="game-btn success"
                   style={{ padding: '8px 6px', fontSize: 11 }}
-                  onClick={() => cheatAddCash(p.amount)}
+                  onClick={() => cheatAddCash(amount)}
                 >
-                  {p.label}
+                  <PriceTag amount={amount} signed size="xs" />
                 </button>
               ))}
             </div>

@@ -149,11 +149,11 @@ export function TrainDiningMenuEditor({
       <div className="dining-train-stats">
         <div className="dining-stat-tile">
           <span>Omzet Hari Ini</span>
-          <strong className="mono">{formatRupiahCompact(train.todayDiningRevenue ?? 0)}</strong>
+          <strong className="mono"><PriceTag amount={train.todayDiningRevenue ?? 0} total plain /></strong>
         </div>
         <div className="dining-stat-tile">
           <span>Laba Bersih</span>
-          <strong className="mono is-good">{formatRupiahCompact(train.todayDiningProfit ?? 0)}</strong>
+          <strong className="mono is-good"><PriceTag amount={train.todayDiningProfit ?? 0} total plain /></strong>
         </div>
         <div className="dining-stat-tile">
           <span>Terjual</span>
@@ -405,7 +405,7 @@ export function DiningVendorHub() {
       <div className="dining-kpi-grid" style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}>
         <div className="dining-kpi-card">
           <span>Penjualan Hari Ini</span>
-          <strong className="mono">{formatRupiahCompact(dining.todayGrossRevenue)}</strong>
+          <strong className="mono"><PriceTag amount={dining.todayGrossRevenue} total plain /></strong>
         </div>
         <div className="dining-kpi-card">
           <span>Laba Bersih</span>
@@ -413,7 +413,7 @@ export function DiningVendorHub() {
             className={`mono${dining.todayNetProfit < 0 ? ' is-warn' : ' is-good'}`}
           >
             {dining.todayNetProfit >= 0 ? '+' : ''}
-            {formatRupiahCompact(dining.todayNetProfit)}
+            <PriceTag amount={dining.todayNetProfit} total plain />
           </strong>
         </div>
       </div>

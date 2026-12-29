@@ -505,6 +505,8 @@ interface GameStore {
   scene3DMode: 'station' | 'depo' | 'balai_yasa';
   /** Active Balai Yasa facility ID when scene3DMode === 'balai_yasa' */
   scene3DBalaiYasaId: string | null;
+  /** 3D view without any menus around it. Lives only while a 3D scene is open. */
+  scene3DCinematic: boolean;
   routeDraftFromId: string | null;
   routeDraftIdleTrainId: string | null;
   routeDraftAssignTrainId: string | null;
@@ -612,6 +614,7 @@ interface GameStore {
   openDepo3DView: (stationId: string) => void;
   openBalaiYasa3DView: (balaiYasaId: string) => void;
   closeStation3DView: () => void;
+  setScene3DCinematic: (on: boolean) => void;
   openRouteBuilderFromStation: (stationId: string, idleTrainId?: string | null) => void;
   openNewRouteBuilder: (idleTrainId?: string | null) => void;
   openRouteBuilderForAssignment: (trainId: string) => void;
@@ -1523,6 +1526,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   stationBubbleStationId: null,
   selectedSegmentId: null,
   station3DId: null,
+  scene3DCinematic: false,
   scene3DMode: 'station',
   scene3DBalaiYasaId: null,
   routeDraftFromId: null,
@@ -2497,9 +2501,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
       selectedSegmentId: null,
     });
   },
+  setScene3DCinematic: (on) => set({ scene3DCinematic: on }),
   closeStation3DView: () => {
     set({
       station3DId: null,
+      scene3DCinematic: false,
       scene3DMode: 'station',
       scene3DBalaiYasaId: null,
     });
@@ -5818,7 +5824,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         : '1T Single';
     get().pushToast({
       title: `Jalur Di-Upgrade (${seg.name})`,
-      message: `${trackLabel}${def.isElectrified ? ' · ⚡ LAA' : ''} · ${def.maxSpeedKmh} km/j`,
+      message: `${trackLabel}${def.isElectrified ? ' · LAA' : ''} · ${def.maxSpeedKmh} km/j`,
       tone: 'success',
     });
   },

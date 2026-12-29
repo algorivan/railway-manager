@@ -1,0 +1,17 @@
+/* Gaya antarmuka, dipecah per area. Urutan impor ikut menentukan aturan mana yang menang,
+   jadi modul dasar (tokens, components, workspace) harus tetap di atas. */
+@import './tokens.css';
+@import './components.css';
+@import './workspace.css';
+@import './hud.css';
+@import './phone.css';
+@import './phone-apps.css';
+@import './drawers.css';
+@import './fleet.css';
+@import './routes-timetable.css';
+@import './depot-finance.css';
+@import './research.css';
+@import './missions.css';
+@import './menu.css';
+@import './editors.css';
+@import './station3d.css';

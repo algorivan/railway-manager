@@ -103,7 +103,7 @@ describe('CorridorUnlockDrawer & 100-Mission MissionPsoPanel', () => {
     bindStore({ game });
 
     const html = renderToStaticMarkup(<MissionPsoPanel initialTab="career" />);
-    expect(html).toContain('0 / 100 Tuntas');
+    expect(html).toContain('0 dari 100 tuntas');
     expect(html).toContain('MISI UTAMA · #1');
     expect(html).toContain('Rakit Rangkaian Perdana');
     expect(html).toContain('96 misi lanjutan terbuka otomatis');

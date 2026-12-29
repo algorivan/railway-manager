@@ -9081,7 +9081,7 @@ export function tickSimulation(
       newsLog,
       nextSimSec,
       `Tutup Buku Hari ke-${currentDay - 1}`,
-      `Gaji kru dibayarkan Rp ${(totalPayroll / 1_000_000).toFixed(1)} jt. Moral kru ${staff.morale}% • Reputasi ${(reputation / 20).toFixed(1)} ★.`,
+      `Gaji kru dibayarkan Rp ${(totalPayroll / 1_000_000).toFixed(1)} jt. Moral kru ${staff.morale}% • Reputasi ${(reputation / 20).toFixed(1)} bintang.`,
       understaffed ? 'warn' : 'info'
     );
   }
@@ -12315,7 +12315,7 @@ export function tickSimulation(
               id: `evt_maint_crit_${train.id}_${Math.floor(nextSimSec)}`,
               lat: pos.lat,
               lng: pos.lng,
-              text: `⚠ ${maintEval.summaryLabel}`,
+              text: maintEval.summaryLabel,
               kind: 'alert',
               createdAtMs: nowRealMs,
             });
