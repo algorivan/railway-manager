@@ -120,6 +120,14 @@ it('renders station identity, peron/jalur controls, Depo singgah, departure boar
   const bdMarkup = renderToStaticMarkup(<StationSideDrawer />);
   expect(bdMarkup).toContain('+1 Peron');
 
+  // Stations without a 3D model of their own do not offer the 3D view
+  vi.mocked(useGameStore).mockImplementation((select) =>
+    select({ ...store, selectedStationId: 'CN' })
+  );
+  const cnMarkup = renderToStaticMarkup(<StationSideDrawer />);
+  expect(cnMarkup).toContain('Details');
+  expect(cnMarkup).not.toContain('Lihat Stasiun');
+
   // Verify Full Station Schedule Modal (Details) renders all trains passing through the station
   const fullBoard = computeStationTimetable(finalGame, 'GMR');
   const modalMarkup = renderToStaticMarkup(
