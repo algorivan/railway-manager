@@ -158,7 +158,9 @@ import {
   repayLoanEarlyAction,
   signGovCoopContractAction,
   stationSupportsDepotStabling,
+  applyLiveryToTrainsetsAction,
   applyTrainsetLiveryAction,
+  setCompanyLiveryAction,
   deleteCoachBlueprintAction,
   deleteCustomLiveryAction,
   saveCoachBlueprintAction,
@@ -745,6 +747,13 @@ interface GameStore {
     livery: LiveryStyle,
     customLiveryId?: string | null
   ) => void;
+  /** Open livery studio; `trainId` is the trainset it was opened for */
+  liveryStudio: { trainId: string | null } | null;
+  openLiveryStudio: (trainId?: string | null) => void;
+  closeLiveryStudio: () => void;
+  /** Paints trainsets; null brings back the factory paint */
+  applyLiveryToTrainsets: (trainsetIds: readonly string[], customLiveryId: string | null) => void;
+  setCompanyLivery: (liveryId: string | null) => void;
   saveCoachBlueprint: (blueprint: CoachBlueprint) => void;
   deleteCoachBlueprint: (blueprintId: string) => void;
   renameRoute: (routeId: string, newName: string) => void;
@@ -3332,6 +3341,30 @@ export const useGameStore = create<GameStore>((set, get) => ({
       set({ game: next });
       get().pushToast({ title: 'Livery kustom dihapus', tone: 'info' });
     }
+  },
+  liveryStudio: null,
+  openLiveryStudio: (trainId = null) => set({ liveryStudio: { trainId } }),
+  closeLiveryStudio: () => set({ liveryStudio: null }),
+  applyLiveryToTrainsets: (trainsetIds, customLiveryId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = applyLiveryToTrainsetsAction(game, trainsetIds, customLiveryId);
+    if (next === game) return;
+    persistIfNeeded(next, true);
+    set({ game: next });
+    get().pushToast({
+      title: customLiveryId ? 'Livery diterapkan' : 'Cat pabrik dipasang',
+      message: `${trainsetIds.length} rangkaian`,
+      tone: 'success',
+    });
+  },
+  setCompanyLivery: (liveryId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = setCompanyLiveryAction(game, liveryId);
+    if (next === game) return;
+    persistIfNeeded(next, true);
+    set({ game: next });
   },
   applyTrainsetLivery: (trainsetId, livery, customLiveryId = null) => {
     const { game } = get();

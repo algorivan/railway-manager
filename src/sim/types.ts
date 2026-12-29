@@ -13,6 +13,59 @@ export interface CustomLivery {
   finish: 'painted' | 'stainless';
   operatorText?: string;
   trainmarkColor?: string;
+  /** Drawn from bottom to top. Missing on liveries saved before the livery studio, which only have `pattern`. */
+  layers?: LiveryLayer[];
+  /** Own paint for locomotives; without it they follow the coaches */
+  loco?: LiveryVariant;
+  /** Own paint for KRL; without it they follow the coaches */
+  krl?: LiveryVariant;
+}
+
+export type LiveryLayerKind =
+  | 'stripe'
+  | 'sash'
+  | 'wave'
+  | 'swoosh'
+  | 'wedge'
+  | 'chevron'
+  | 'gradient'
+  | 'block'
+  | 'kawung'
+  | 'parang'
+  | 'megamendung'
+  | 'text'
+  | 'image'
+  | 'wrap';
+
+/** Positions and sizes are fractions of the side wall: x runs front to rear, y runs roof to sill. */
+export interface LiveryLayer {
+  id: string;
+  kind: LiveryLayerKind;
+  color: string;
+  color2?: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Degrees */
+  tilt: number;
+  count: number;
+  /** Size of the pattern tiles, or height of the waves */
+  scale: number;
+  opacity: number;
+  flip?: boolean;
+  hidden?: boolean;
+  text?: string;
+  /** Key of a picture kept on the device, not in the save */
+  imageId?: string;
+}
+
+/** Everything that is painted on one kind of vehicle. */
+export interface LiveryVariant {
+  bodyColor: string;
+  roofColor: string;
+  finish: 'painted' | 'stainless';
+  layers: LiveryLayer[];
 }
 
 export type BogieTypeId = 'bogie_k5' | 'bogie_k8' | 'bogie_k9' | 'bogie_k10';
@@ -1403,6 +1456,8 @@ export interface GameState {
   freightContracts?: Record<string, FreightContract>;
   /** Player-designed custom liveries created in the built-in Livery Editor */
   customLiveries?: CustomLivery[];
+  /** Livery that new trainsets get, from customLiveries */
+  companyLiveryId?: string | null;
   /** Saved custom carriage blueprints (bogie + seat layout + facilities + livery) for 1-click ordering */
   coachBlueprints?: CoachBlueprint[];
   /** Running serial numbers per rolling-stock class prefix for auto-generated authentic trainmarks */

@@ -1060,7 +1060,7 @@ export default function Station3DCanvas({
                   carriageSpecIds: st.carriageSpecIds,
                   livery: st.livery,
                   carriagePaints: st.carriagePaints,
-                  locoPaint: st.locoSpecId.startsWith('KRL_') ? st.trainPaint : null,
+                  locoPaint: st.trainPaint ?? null,
                   trainLabel: st.routeName !== 'Tanpa Relasi' ? st.routeName : st.name,
                 },
                 registry
