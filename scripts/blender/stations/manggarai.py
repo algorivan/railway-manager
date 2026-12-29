@@ -23,12 +23,15 @@ OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../public/
 PLATFORM = 1.02
 CONCOURSE = 7.7  # floor above the lower tracks and their wires
 UPPER_FLOOR = 13.62  # platform level of the elevated deck
-DECK_X = 45.0  # edge of the elevated deck
+DECK_X = 11.5  # edge of the elevated deck, which lies above the four westernmost ground tracks
+WEST_X = 43.6  # end of the concourse below the deck
+DECK_UNDERSIDE = 10.8  # below the beams of the deck
 ISLANDS = (5.0, 19.5, 34.0)
+UPPER_ISLANDS = (19.5, 34.0)
 COLUMN_YS = (-52.0, -34.0, -17.0, 0.0, 17.0, 34.0, 52.0)
 
 # Roof: a shallow arc along the tracks
-ROOF_X0, ROOF_X1 = -14.0, 84.0
+ROOF_X0, ROOF_X1 = -14.0, 49.0
 ROOF_HALF, CROWN_Z, RISE = 58.0, 27.6, 6.4
 RADIUS = (ROOF_HALF**2 + RISE**2) / (2 * RISE)
 
@@ -43,7 +46,7 @@ def roof(m):
         za, zb = roof_z(a), roof_z(b)
         is_glass = abs((a + b) / 2) < 3 or 27 < abs((a + b) / 2) < 31
         # Skylight bands above the tracks, solid sheets elsewhere
-        for x0, x1, glass in ((ROOF_X0, 4.0, False), (4.0, 38.0, is_glass), (38.0, 50.0, False), (50.0, 72.0, is_glass), (72.0, ROOF_X1, False)):
+        for x0, x1, glass in ((ROOF_X0, 4.0, False), (4.0, 40.0, is_glass), (40.0, ROOF_X1, False)):
             m.poly("SkylightPane" if glass else "RoofSheet", [(x0, a, za), (x1, a, za), (x1, b, zb), (x0, b, zb)])
             m.poly("SkylightPane" if glass else "RoofCeiling", [(x0, b, zb - 0.18), (x1, b, zb - 0.18), (x1, a, za - 0.18), (x0, a, za - 0.18)])
         for x in (ROOF_X0, ROOF_X1):
@@ -57,7 +60,7 @@ def roof(m):
         x += 3.5
 
     # Lattice girders along the tracks, carried by columns on the islands and beside the deck
-    for x in (-8.3, *ISLANDS, 44.2, 76.4):
+    for x in (-8.3, *ISLANDS, WEST_X + 1.0):
         nodes = [-55.0 + 110.0 * i / 20 for i in range(21)]
         for a, b in zip(nodes, nodes[1:]):
             mid = (a + b) / 2
@@ -66,7 +69,7 @@ def roof(m):
             m.beam("HallSteel", (x, a, la), (x, mid, roof_z(mid) - 0.3), 0.13, 0.13)
             m.beam("HallSteel", (x, mid, roof_z(mid) - 0.3), (x, b, lb), 0.13, 0.13)
         for y in COLUMN_YS:
-            base = 0.0 if x in (44.2, 76.4) else PLATFORM if x > 0 else 0.0
+            base = PLATFORM if x in ISLANDS else 0.0
             m.box("ColumnClad", x - 0.45, x + 0.45, y - 0.45, y + 0.45, base, UPPER_FLOOR, skip="zZ")
             m.box("HallSteel", x - 0.24, x + 0.24, y - 0.24, y + 0.24, UPPER_FLOOR, roof_z(y) - 1.9, skip="zZ")
             for side in (-1, 1):
@@ -92,53 +95,113 @@ def louvres(m):
         m.box("ConcreteBand", x - 0.6, x + 0.6, y - 0.6, y + 0.6, 0.0, 11.2, skip="zZ")
 
 
+def floor_slab(m, x0, x1, y0, y1, z0, z1, holes):
+    """Floor with real holes (x0, x1, y0, y1) for the escalators, and its white underside."""
+    xs = sorted({x0, x1, *(h[0] for h in holes), *(h[1] for h in holes)})
+    ys = sorted({y0, y1, *(h[2] for h in holes), *(h[3] for h in holes)})
+    for a, b in zip(xs, xs[1:]):
+        for c, d in zip(ys, ys[1:]):
+            if any(h[0] < (a + b) / 2 < h[1] and h[2] < (c + d) / 2 < h[3] for h in holes):
+                continue
+            m.poly("HallFloor", [(a, c, z1), (b, c, z1), (b, d, z1), (a, d, z1)])
+            m.poly("ConcreteBand", [(a, d, z0), (b, d, z0), (b, c, z0), (a, c, z0)])
+    m.box("ConcreteBand", x0, x1, y0, y1, z0, z1, skip="zZ")
+    for a, b, c, d in holes:
+        m.poly("ConcreteBand", [(a, c, z0), (a, c, z1), (a, d, z1), (a, d, z0)][::-1])
+        m.poly("ConcreteBand", [(b, d, z0), (b, d, z1), (b, c, z1), (b, c, z0)][::-1])
+        m.poly("ConcreteBand", [(b, c, z0), (b, c, z1), (a, c, z1), (a, c, z0)][::-1])
+        m.poly("ConcreteBand", [(a, d, z0), (a, d, z1), (b, d, z1), (b, d, z0)][::-1])
+
+
+def balustrade(m, x0, x1, y0, y1, z, open_side):
+    """Glass around an escalator hole; `open_side` is the end where people step off: -1 or 1 in y."""
+    for x in (x0, x1):
+        m.box("RailPane", x - 0.02, x + 0.02, y0, y1, z, z + 1.05, skip="z")
+        m.box("HallSteel", x - 0.04, x + 0.04, y0, y1, z + 1.05, z + 1.12)
+    y = y0 if open_side > 0 else y1
+    m.box("RailPane", x0, x1, y - 0.02, y + 0.02, z, z + 1.05, skip="z")
+    m.box("HallSteel", x0, x1, y - 0.04, y + 0.04, z + 1.05, z + 1.12)
+
+
+def kiosk(m, x, y, w, d, floor):
+    m.box("LightPanel", x - w / 2, x + w / 2, y - d / 2, y + d / 2, floor, floor + 2.9, skip="z")
+    m.box("SignBlue", x - w / 2 - 0.08, x + w / 2 + 0.08, y - d / 2 - 0.08, y + d / 2 + 0.08, floor + 2.3, floor + 2.8)
+    m.box("ShopWindow", x - w / 2 + 0.5, x + w / 2 - 0.5, y - d / 2 - 0.05, y + d / 2 + 0.05, floor + 0.5, floor + 2.1, skip="zZ")
+
+
+def bench(m, x, y, floor):
+    m.box("SignBlue", x - 1.5, x + 1.5, y - 0.25, y + 0.25, floor + 0.42, floor + 0.54)
+    m.box("HallSteel", x - 1.3, x + 1.3, y - 0.1, y + 0.1, floor, floor + 0.42, skip="zZ")
+
+
 def floors(m):
-    # Concourse above the lower tracks
+    # Concourse between the ground tracks and the deck
     y0, y1 = -34.0, 34.0
-    m.box("HallFloor", -12.0, DECK_X - 0.4, y0, y1, CONCOURSE - 0.12, CONCOURSE, skip="z")
-    m.box("ConcreteBand", -12.0, DECK_X - 0.4, y0, y1, CONCOURSE - 0.55, CONCOURSE - 0.12, skip="Z")
+    ground_holes = [(x - 1.1, x + 1.1, *sorted((side * 21.0, side * 30.5))) for x in ISLANDS for side in (-1, 1)]
+    floor_slab(m, -12.0, WEST_X, y0, y1, CONCOURSE - 0.55, CONCOURSE, ground_holes)
     for x in (2.2, 7.8, 16.7, 22.3, 31.2, 36.8):
         m.box("LampGlow", x - 0.1, x + 0.1, y0 + 2, y1 - 2, CONCOURSE - 0.6, CONCOURSE - 0.55, skip="Z")
-    for y, direction, origin_x in ((y1, -1, DECK_X - 0.4), (y0, 1, -12.0)):
-        width = DECK_X - 0.4 + 12.0
-        bays = [(0.4 + i * 3.52, 3.72 + i * 3.52, CONCOURSE + 0.5, 11.9, 2, 2) for i in range(16)]
-        m.wall("GreyPanel", (origin_x, y), (direction, 0), width, CONCOURSE - 0.55, 12.7, bays, reveal=0.2, frame="HallSteel", glass="ConcourseGlass")
-    # Upper floor: waiting hall next to the elevated platforms
-    m.box("HallFloor", -12.0, DECK_X - 0.4, -50.0, 50.0, UPPER_FLOOR - 0.12, UPPER_FLOOR, skip="z")
-    m.box("ConcreteBand", -12.0, DECK_X - 0.4, -50.0, 50.0, 12.7, UPPER_FLOOR - 0.12, skip="Z")
-    for x in (0.0, 12.0, 24.0, 36.0):
+    # Glazed fronts: up to the waiting hall on one side, only up to the beams below the deck
+    for a, b, top, count in ((-12.0, DECK_X, 12.7, 6), (DECK_X, WEST_X, DECK_UNDERSIDE, 9)):
+        step = (b - a) / count
+        bays = [(i * step + 0.2, (i + 1) * step - 0.2, CONCOURSE + 0.5, top - 0.5, 2, 2) for i in range(count)]
+        for y, direction, origin_x in ((y1, -1, b), (y0, 1, a)):
+            m.wall("GreyPanel", (origin_x, y), (direction, 0), b - a, CONCOURSE - 0.55, top, bays, reveal=0.2, frame="HallSteel", glass="ConcourseGlass")
+    bays = [(i * 4.86 + 0.2, (i + 1) * 4.86 - 0.2, CONCOURSE + 0.5, DECK_UNDERSIDE - 0.5, 2, 2) for i in range(14)]
+    m.wall("GreyPanel", (WEST_X, y0), (0, 1), y1 - y0, CONCOURSE - 0.55, DECK_UNDERSIDE, bays, reveal=0.2, frame="HallSteel", glass="ConcourseGlass")
+    for i in range(12):  # ticket gates
+        gx = -9.0 + i * 1.6
+        m.box("HallSteel", gx - 0.14, gx + 0.14, 15.0, 16.7, CONCOURSE, CONCOURSE + 1.0, skip="z")
+        m.box("SignRed", gx - 0.15, gx + 0.15, 15.0, 15.3, CONCOURSE + 1.0, CONCOURSE + 1.1)
+    for x, y, w, d in ((26.75, 27.0, 6.0, 5.0), (26.75, -27.0, 6.0, 5.0), (12.2, -27.0, 6.0, 5.0), (40.2, 0.0, 3.4, 9.0)):
+        kiosk(m, x, y, w, d, CONCOURSE)
+    for y in (-14.0, 14.0):
+        bench(m, 26.75, y, CONCOURSE)
+
+    # Waiting hall beside the deck, one floor above the concourse
+    hall_x = DECK_X - 0.45
+    floor_slab(m, -12.0, hall_x, -50.0, 50.0, 12.7, UPPER_FLOOR, [(0.9, 3.1, -4.4, 5.4)])
+    for x in (-6.0, 6.0):
         m.box("LampGlow", x - 0.12, x + 0.12, y0 + 1, y1 - 1, 12.64, 12.7, skip="Z")
     for y in (-49.8, 49.8):
-        m.box("RailPane", -12.0, DECK_X - 0.4, y - 0.03, y + 0.03, UPPER_FLOOR, UPPER_FLOOR + 1.1, skip="z")
-        m.box("HallSteel", -12.0, DECK_X - 0.4, y - 0.05, y + 0.05, UPPER_FLOOR + 1.1, UPPER_FLOOR + 1.18)
-    m.box("RailPane", DECK_X - 0.5, DECK_X - 0.44, -49.8, 49.8, UPPER_FLOOR, UPPER_FLOOR + 1.1, skip="z")
-    m.box("HallSteel", DECK_X - 0.52, DECK_X - 0.42, -49.8, 49.8, UPPER_FLOOR + 1.1, UPPER_FLOOR + 1.18)
-    for i in range(6):
-        x, y = -6.0 + i * 9.0, 0.0
-        for side in (-1, 1):
-            by = y + side * 24.0
-            m.box("SignBlue", x - 1.5, x + 1.5, by - 0.25, by + 0.25, UPPER_FLOOR + 0.42, UPPER_FLOOR + 0.54)
-            m.box("HallSteel", x - 1.3, x + 1.3, by - 0.1, by + 0.1, UPPER_FLOOR, UPPER_FLOOR + 0.42, skip="zZ")
-    # Shops and ticket gates on the upper floor
-    for x, y, w, d in ((-7.0, 38.0, 6.0, 5.0), (-7.0, -38.0, 6.0, 5.0), (10.0, 40.0, 8.0, 4.0), (10.0, -40.0, 8.0, 4.0), (28.0, 40.0, 8.0, 4.0), (28.0, -40.0, 8.0, 4.0), (0.0, 8.0, 5.0, 5.0), (0.0, -8.0, 5.0, 5.0)):
-        m.box("LightPanel", x - w / 2, x + w / 2, y - d / 2, y + d / 2, UPPER_FLOOR, UPPER_FLOOR + 3.2, skip="z")
-        m.box("SignBlue", x - w / 2 - 0.08, x + w / 2 + 0.08, y - d / 2 - 0.08, y + d / 2 + 0.08, UPPER_FLOOR + 2.4, UPPER_FLOOR + 2.95)
-        m.box("ShopWindow", x - w / 2 + 0.5, x + w / 2 - 0.5, y - d / 2 - 0.05, y + d / 2 + 0.05, UPPER_FLOOR + 0.5, UPPER_FLOOR + 2.2, skip="zZ")
-    for i in range(12):
-        gx = 20.0 + i * 1.6
-        m.box("HallSteel", gx - 0.14, gx + 0.14, 15.0, 16.7, UPPER_FLOOR, UPPER_FLOOR + 1.0, skip="z")
-        m.box("SignRed", gx - 0.15, gx + 0.15, 15.0, 15.3, UPPER_FLOOR + 1.0, UPPER_FLOOR + 1.1)
-    # Escalators from the islands to the concourse, and from there to the upper floor
+        m.box("RailPane", -12.0, hall_x, y - 0.03, y + 0.03, UPPER_FLOOR, UPPER_FLOOR + 1.1, skip="z")
+        m.box("HallSteel", -12.0, hall_x, y - 0.05, y + 0.05, UPPER_FLOOR + 1.1, UPPER_FLOOR + 1.18)
+    m.box("RailPane", hall_x - 0.1, hall_x - 0.04, -49.8, 49.8, UPPER_FLOOR, UPPER_FLOOR + 1.1, skip="z")
+    m.box("HallSteel", hall_x - 0.12, hall_x - 0.02, -49.8, 49.8, UPPER_FLOOR + 1.1, UPPER_FLOOR + 1.18)
+    for x in (-5.5, 6.5):
+        for y in (-29.0, -21.0, 21.0, 29.0):
+            bench(m, x, y, UPPER_FLOOR)
+    for x, y, w, d in ((-7.5, 40.0, 6.0, 5.0), (-7.5, -40.0, 6.0, 5.0), (5.0, 42.0, 8.0, 4.0), (5.0, -42.0, 8.0, 4.0), (-6.5, 8.0, 5.0, 5.0), (-6.5, -8.0, 5.0, 5.0)):
+        kiosk(m, x, y, w, d, UPPER_FLOOR)
+
+    # Escalators: ground platforms to the concourse, and from there to the hall and the deck
     for x in ISLANDS:
         for side in (-1, 1):
-            flight(m, x, side * 32.0, side * 20.5, PLATFORM, CONCOURSE)
-    for x in (12.0, 27.0, 41.0):
-        flight(m, x, -5.0, 5.4, CONCOURSE, UPPER_FLOOR)
+            flight(m, x, side * 32.0, side * 20.8, PLATFORM, CONCOURSE)
+            balustrade(m, x - 1.1, x + 1.1, *sorted((side * 21.0, side * 30.5)), CONCOURSE, -side)
+    flight(m, 2.0, -5.0, 5.6, CONCOURSE, UPPER_FLOOR)
+    balustrade(m, 0.9, 3.1, -4.4, 5.4, UPPER_FLOOR, 1)
+    for x in UPPER_ISLANDS:
+        for side in (-1, 1):
+            flight(m, x, side * 4.0, side * 14.6, CONCOURSE, UPPER_FLOOR)
+            balustrade(m, x - 1.1, x + 1.1, *sorted((side * 5.4, side * 14.4)), UPPER_FLOOR, side)
 
 
 def flight(m, x, y0, y1, z0, z1):
-    for dx, w, mat, lift in ((0.0, 1.5, "EscalatorDark", 0.0), (-0.85, 0.16, "HallSteel", 0.75), (0.85, 0.16, "HallSteel", 0.75)):
-        m.beam(mat, (x + dx, y0, z0 + lift), (x + dx, y1, z1 + lift), w, 0.35 if lift == 0 else 0.9)
+    """Escalator with steps, side panels and black handrails."""
+    count = 26
+    for i in range(count):
+        ya, yb = (y0 + (y1 - y0) * t / count for t in (i, i + 1))
+        za, zb = (z0 + (z1 - z0) * t / count for t in (i, i + 1))
+        low, high = min(ya, yb), max(ya, yb)
+        m.poly("EscalatorDark", [(x - 0.62, low, zb), (x + 0.62, low, zb), (x + 0.62, high, zb), (x - 0.62, high, zb)])
+        riser = [(x - 0.62, ya, za), (x + 0.62, ya, za), (x + 0.62, ya, zb), (x - 0.62, ya, zb)]
+        m.poly("HallSteel", riser if y1 > y0 else riser[::-1])
+    m.beam("HallSteel", (x, y0, z0 - 0.35), (x, y1, z1 - 0.35), 1.5, 0.3)
+    for s in (-1, 1):
+        m.beam("LightPanel", (x + s * 0.75, y0, z0 + 0.1), (x + s * 0.75, y1, z1 + 0.1), 0.16, 0.8)
+        m.beam("RailPane", (x + s * 0.75, y0, z0 + 0.7), (x + s * 0.75, y1, z1 + 0.7), 0.04, 0.6)
+        m.beam("EscalatorDark", (x + s * 0.75, y0, z0 + 1.03), (x + s * 0.75, y1, z1 + 1.03), 0.1, 0.08)
 
 
 def hip_roof(m, x0, x1, y0, y1, eave, ridge, over=0.9):

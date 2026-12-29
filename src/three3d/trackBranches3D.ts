@@ -161,6 +161,22 @@ export function addTrackBranches(
   root.add(group);
 }
 
+/** Overhead wires that follow curved tracks, as one mesh. */
+export function addWireBranches(root: THREE.Group, material: THREE.Material, branches: readonly TrackBranch[], y: number): void {
+  if (branches.length === 0) return;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const half = 0.016;
+  for (const branch of branches) {
+    sweep(positions, uvs, samplePath(branch, CURVE_STEP_M * 2), [[-half, y - half], [-half, y + half], [half, y + half], [half, y - half], [-half, y - half]], 1);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.computeVertexNormals();
+  root.add(new THREE.Mesh(geometry, material));
+}
+
 /** Point machine, throw rod, check rails and the round target beside every switch. */
 function addSwitchGear(
   group: THREE.Group,

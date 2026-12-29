@@ -142,12 +142,11 @@ export function addLivelyPlatformProps(
     // Check-in kiosks & vending machines near central concourse zone
     kioskCoords.push([plat.x - sideOff * 0.4, -10]);
     if (isClear(9, 11)) kioskCoords.push([plat.x + sideOff * 0.4, 10]);
-    vendingCoords.push([plat.x - sideOff * 0.5, -24]);
-    if (pIdx === 0) {
+    if (isClear(-25, -23)) vendingCoords.push([plat.x - sideOff * 0.5, -24]);
+    if (pIdx === 0 && isClear(23, 25)) {
       vendingCoords.push([plat.x + sideOff * 0.5, 24]);
     }
-    clockCoords.push([plat.x, -28]);
-    clockCoords.push([plat.x, 28]);
+    for (const z of [-28, 28]) if (isClear(z - 1, z + 1)) clockCoords.push([plat.x, z]);
   });
 
   const dummy = new THREE.Object3D();

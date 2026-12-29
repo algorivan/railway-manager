@@ -3,9 +3,14 @@ import type { OverTrackHall } from './overTrackHall3D';
 import type { DepotYard } from './depotYard3D';
 import type { PlatformTunnel } from './platformTunnel3D';
 import type { Skybridge } from './skybridge3D';
+import type { Opening } from './slabWithOpenings';
+import type { YardThroat } from './yardThroat3D';
 import type { CanopyStyle } from './platformCanopies3D';
 import {
   MANGGARAI_CANOPY_SPANS,
+  MANGGARAI_DECK,
+  MANGGARAI_STAIR_ZONES,
+  MANGGARAI_THROAT,
   MANGGARAI_PLAZA,
   MANGGARAI_PREVIEW_TRACK,
   computeManggaraiTracks,
@@ -53,6 +58,16 @@ interface FarSideBuilding {
   minX: number;
 }
 
+/** Elevated deck above other tracks of the station. */
+export interface StationDeck {
+  /** Holes for escalators, in the deck and in its platforms. */
+  openings: readonly Opening[];
+  /** Beams below the deck, clear of the holes. */
+  girderXs: readonly number[];
+  /** Half length of the building, whose own columns carry the deck. */
+  buildingHalfLengthM: number;
+}
+
 /** What a through station with a dedicated model arranges differently from an ordinary one. */
 export interface StationPlan {
   model: string;
@@ -72,6 +87,11 @@ export interface StationPlan {
   depotYard?: DepotYard;
   /** Square or junction in front, in scene coordinates, with the trees around it. */
   square?: { model: string; trees: ReadonlyArray<{ x: number; z: number }> };
+  deck?: StationDeck;
+  /** Z ranges of stairs and escalators on the platforms, by height of the track bed. */
+  stairZones?: ReadonlyMap<number, ReadonlyArray<readonly [number, number]>>;
+  /** Curves and switches beyond the platforms. Without it all tracks run on side by side. */
+  throat?: YardThroat;
   /** False where the station has its own way across the tracks. */
   hasFootbridge: boolean;
   farSide?: FarSideBuilding;
@@ -90,6 +110,9 @@ const STATION_PLANS: Readonly<Record<string, StationPlan>> = {
     computeTracks: computeManggaraiTracks,
     canopy: 'flat',
     canopySpans: MANGGARAI_CANOPY_SPANS,
+    deck: MANGGARAI_DECK,
+    stairZones: MANGGARAI_STAIR_ZONES,
+    throat: MANGGARAI_THROAT,
     hasFootbridge: false,
     plazas: [MANGGARAI_PLAZA],
     cameraPresets: getManggaraiCameraPresets,
