@@ -424,7 +424,7 @@ export function addWetPlatformPlanarOverlay(
     centerX?: number;
     width?: number;
     length?: number;
-    strips?: Array<{ centerX: number; width: number; length: number }>;
+    strips?: Array<{ centerX: number; width: number; length: number; centerZ?: number }>;
     surfaceY: number;
     enablePlanarReflection: boolean;
     basePolishedGloss?: number;
@@ -438,7 +438,7 @@ export function addWetPlatformPlanarOverlay(
     options.strips && options.strips.length > 0
       ? options.strips
       : options.centerX !== undefined && options.width !== undefined && options.length !== undefined
-        ? [{ centerX: options.centerX, width: options.width, length: options.length }]
+        ? [{ centerX: options.centerX, width: options.width, length: options.length, centerZ: 0 }]
         : [];
   if (strips.length === 0) return { disposables };
 
@@ -454,15 +454,16 @@ export function addWetPlatformPlanarOverlay(
       const s = strips[i];
       const hw = s.width * 0.5;
       const hl = s.length * 0.5;
+      const y = -(s.centerZ ?? 0);
       const vBase = i * 4;
       const pBase = vBase * 3;
       const uBase = vBase * 2;
       // Local XY plane; after rotation.x = -PI/2, local +Y becomes world -Z and local +Z becomes world +Y
       const coords = [
-        [s.centerX - hw, -hl],
-        [s.centerX + hw, -hl],
-        [s.centerX + hw, hl],
-        [s.centerX - hw, hl],
+        [s.centerX - hw, y - hl],
+        [s.centerX + hw, y - hl],
+        [s.centerX + hw, y + hl],
+        [s.centerX - hw, y + hl],
       ];
       const tcs = [
         [0, 0],

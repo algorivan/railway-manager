@@ -1,8 +1,17 @@
 import * as THREE from 'three';
 import type { OverTrackHall } from './overTrackHall3D';
+import type { DepotYard } from './depotYard3D';
+import type { PlatformTunnel } from './platformTunnel3D';
+import type { RiverOutskirts } from './riverOutskirts3D';
+import type { Skybridge } from './skybridge3D';
+import type { Opening } from './slabWithOpenings';
+import type { YardThroat } from './yardThroat3D';
 import type { CanopyStyle } from './platformCanopies3D';
 import {
   MANGGARAI_CANOPY_SPANS,
+  MANGGARAI_DECK,
+  MANGGARAI_STAIR_ZONES,
+  MANGGARAI_THROAT,
   MANGGARAI_PLAZA,
   MANGGARAI_PREVIEW_TRACK,
   computeManggaraiTracks,
@@ -50,6 +59,16 @@ interface FarSideBuilding {
   minX: number;
 }
 
+/** Elevated deck above other tracks of the station. */
+export interface StationDeck {
+  /** Holes for escalators, in the deck and in its platforms. */
+  openings: readonly Opening[];
+  /** Beams below the deck, clear of the holes. */
+  girderXs: readonly number[];
+  /** Half length of the building, whose own columns carry the deck. */
+  buildingHalfLengthM: number;
+}
+
 /** What a through station with a dedicated model arranges differently from an ordinary one. */
 export interface StationPlan {
   model: string;
@@ -61,6 +80,21 @@ export interface StationPlan {
   platformOneHall?: readonly [number, number];
   /** Hall of the station model that spans the tracks. */
   overTrackHall?: OverTrackHall;
+  /** Bridge to the building on the far side, from a model of its own. */
+  skybridge?: Skybridge;
+  /** Pedestrian tunnel to every platform, from a model of its own. */
+  tunnel?: PlatformTunnel;
+  /** Sheds and turntable of its own, from another model. */
+  depotYard?: DepotYard;
+  /** Square or junction in front, in scene coordinates, with the trees around it. */
+  square?: { model: string; trees: ReadonlyArray<{ x: number; z: number }> };
+  deck?: StationDeck;
+  /** Z ranges of stairs and escalators on the platforms, by height of the track bed. */
+  stairZones?: ReadonlyMap<number, ReadonlyArray<readonly [number, number]>>;
+  /** Longer line on the +Z side, with a river, bridges and a kampung. */
+  outskirts?: RiverOutskirts;
+  /** Curves and switches beyond the platforms. Without it all tracks run on side by side. */
+  throat?: YardThroat;
   /** False where the station has its own way across the tracks. */
   hasFootbridge: boolean;
   farSide?: FarSideBuilding;
@@ -79,6 +113,9 @@ const STATION_PLANS: Readonly<Record<string, StationPlan>> = {
     computeTracks: computeManggaraiTracks,
     canopy: 'flat',
     canopySpans: MANGGARAI_CANOPY_SPANS,
+    deck: MANGGARAI_DECK,
+    stairZones: MANGGARAI_STAIR_ZONES,
+    throat: MANGGARAI_THROAT,
     hasFootbridge: false,
     plazas: [MANGGARAI_PLAZA],
     cameraPresets: getManggaraiCameraPresets,
@@ -98,8 +135,43 @@ const STATION_PLANS: Readonly<Record<string, StationPlan>> = {
   ML: {
     model: 'malang',
     canopy: 'gableSteel',
-    canopySpans: [[-104, 104]],
+    canopySpans: [[-104, 58.5], [80.5, 104]],
     hasFootbridge: false,
+    skybridge: { model: 'malang_bridge', z: 76.5, reachM: 1.4 },
+    tunnel: { model: 'malang_tunnel', z: 11.1 },
+    depotYard: { model: 'malang_depot' },
+    square: {
+      model: 'malang_square',
+      trees: [
+        ...treesAt(-72, [-78, -92, -108, -124, -140, -156, -172, -190]),
+        ...treesAt(-56, [-104, -121, -141, -158, -176]),
+        ...[-92, -108, -124, -140, -156].map((x) => ({ x, z: -54.6 + (x + 82) * 0.257 })),
+        { x: -57, z: -48.9 },
+      ],
+    },
+    // The line south of Malang has one track: all others join it
+    throat: {
+      joins: [{ track: 1, into: 2 }, { track: 3, into: 2 }, { track: 4, into: 3 }, { track: 5, into: 4 }, { track: 6, into: 5 }, { track: 0, into: 3 }],
+      crossovers: [],
+      ends: [1],
+    },
+    outskirts: {
+      models: { kampung: 'malang_kampung', bridges: 'malang_river', stalls: 'malang_stalls' },
+      tracksToZ: 570,
+      trainsToZ: 470,
+      groundToZ: 600,
+      roadBridge: { x: -119, z: 186.5, towards: [18.6, -37] },
+      glassBridge: { x: -55.5, z: 261.6 },
+      blueKampungM: 70,
+      stalls: [
+        { side: -1, fromZ: -252, toZ: -136 },
+        { side: -1, fromZ: 136, toZ: 286 },
+        { side: 1, fromZ: 252, toZ: 288 },
+        { side: -1, fromZ: 366, toZ: 416 },
+        { side: 1, fromZ: 366, toZ: 416 },
+        { side: -1, fromZ: 450, toZ: 510 },
+      ],
+    },
     farSide: { depthM: 31, behind: 'yard', minX: 58 },
     plazas: [
       { x: -28, z: -55, width: 16, depth: 100, trees: treesAt(-34, [-100, -88, -20, -8]) },
@@ -107,9 +179,9 @@ const STATION_PLANS: Readonly<Record<string, StationPlan>> = {
     ],
     cameraPresets: () => ({
       overview: { pos: at(142, 11, 20), target: at(80, 7, 56) },
-      platform: { pos: at(-6.6, 3.9, 40), target: at(-2.6, 2.7, 27) },
+      platform: { pos: at(2.25, 4.5, 43), target: at(2.7, 4.4, 70) },
       signal: { pos: at(-66, 12, -30), target: at(-16, 5, -58) },
-      aerial: { pos: at(132, 58, 126), target: at(38, 2, 14) },
+      aerial: { pos: at(-92, 25, 292), target: at(-2, -4, 309) },
     }),
   },
   YK: {
@@ -229,4 +301,10 @@ const STATION_PLANS: Readonly<Record<string, StationPlan>> = {
 
 export function getStationPlan(stationId: string): StationPlan | null {
   return STATION_PLANS[stationId] ?? null;
+}
+
+/** Models that a station needs beside its main one. */
+export function getExtraModels(plan: StationPlan | null | undefined): string[] {
+  const parts = [plan?.skybridge, plan?.tunnel, plan?.depotYard, plan?.square].flatMap((part) => (part ? [part.model] : []));
+  return [...parts, ...Object.values(plan?.outskirts?.models ?? {})];
 }

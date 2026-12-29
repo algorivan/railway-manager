@@ -15,6 +15,11 @@ export interface StationSurroundings {
   roads: Array<[number, 0 | 1, number[]]>;
   water: number[][];
   trees: number[];
+  /**
+   * Valley of a river that the railway crosses. `river` holds x, z and half the width of the valley
+   * along the river, `underpass` the ends of a street that dips below the railway.
+   */
+  valley?: { river: number[]; underpass: number[] };
 }
 
 const STATIONS_WITH_SURROUNDINGS: ReadonlySet<string> = new Set([
@@ -33,7 +38,7 @@ export async function loadStationSurroundings(stationId: string): Promise<Statio
   }
 }
 
-const UNIT_M = 0.1;
+export const UNIT_M = 0.1;
 const SHOP_H = 3.8;
 const FLOOR_H = 3.4;
 const PARAPET_H = 0.7;
@@ -45,7 +50,7 @@ const TILE_ROOF_COLORS = ['#a04a2c', '#8c3f27', '#b05a38', '#7b4030'];
 const FLAT_ROOF_COLORS = ['#a7a39a', '#8f8c86', '#b5b0a5', '#7f8486'];
 
 /** Collects triangles of many buildings or roads into one mesh. */
-class GeometryBatch {
+export class GeometryBatch {
   private positions: number[] = [];
   private uvs: number[] = [];
   private colors: number[] = [];
@@ -468,7 +473,7 @@ function clipRoad(road: Road, isClear: (x: number, z: number) => boolean): Road[
     .map((points): Road => [width, isPedestrian, points.flatMap(({ x, y }) => [x / UNIT_M, y / UNIT_M])]);
 }
 
-function isOnRoad(x: number, z: number, roads: readonly Road[]): boolean {
+export function isOnRoad(x: number, z: number, roads: readonly Road[]): boolean {
   return roads.some(([width, isPedestrian, line]) => {
     if (isPedestrian) return false;
     const reach = width / 2;

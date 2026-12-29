@@ -590,27 +590,8 @@ export function createCoachSideLiveryTexture(
   });
 }
 
-/**
- * Adds accurate 3-part Vignoles I-beam steel rails (foot, web, metallic head),
- * trapezoidal prestressed concrete sleepers, Pandrol rail fastening clips,
- * optional guard rails (for elevated viaducts), and textured gravel ballast.
- */
-export function addAccurateTrackAssembly(
-  root: THREE.Group,
-  registry: AssetRegistry3D,
-  trackXPositions: number[],
-  options: {
-    corridorLen: number;
-    elevationY: number;
-    isElevatedViaduct: boolean;
-    zCenter?: number;
-    shaderMaterials?: THREE.ShaderMaterial[];
-  }
-): void {
-  const { corridorLen, elevationY, isElevatedViaduct, zCenter = 0, shaderMaterials } = options;
-  if (trackXPositions.length === 0) return;
-  const railGauge = 1.067; // 1067 mm Cape Gauge
-
+/** Ballast, sleeper and rail looks that straight and curved tracks of a station share. */
+export function getTrackMaterials(registry: AssetRegistry3D, corridorLen: number, isElevatedViaduct: boolean) {
   // Ballast bed: trapezoidal sloped crushed-andesite prism with diffuse + procedural tangent normal + packed ORM (AO/Roughness)
   const ballastTex = createBallastTexture(registry);
   const repeatZ = Math.max(1, Math.round(corridorLen / 3.6));
@@ -663,14 +644,6 @@ export function addAccurateTrackAssembly(
     metalness: 0.06,
   });
 
-  // Pandrol fastening clip / tie plate
-  const clipGeo = registry.getBox(0.24, 0.055, 0.27);
-  const clipMat = registry.getStdMaterial('st:pandrol-clip', {
-    color: '#3f3b38',
-    roughness: 0.65,
-    metalness: 0.6,
-  });
-
   // 3-part Vignoles Rail Profile (Foot + Web + GLSL Anisotropic Polished Running Head)
   const railFootMat = registry.getStdMaterial('st:rail-foot', {
     color: '#5b4c42', // oxidized iron web/foot
@@ -680,6 +653,44 @@ export function addAccurateTrackAssembly(
   const railHeadMat = registry.getMaterial('st:rail-head-glsl', () =>
     createAnisotropicRailShaderMaterial()
   );
+  return { ballastMat, sleeperGeo, sleeperMat, railFootMat, railHeadMat };
+}
+
+/**
+ * Adds accurate 3-part Vignoles I-beam steel rails (foot, web, metallic head),
+ * trapezoidal prestressed concrete sleepers, Pandrol rail fastening clips,
+ * optional guard rails (for elevated viaducts), and textured gravel ballast.
+ */
+export function addAccurateTrackAssembly(
+  root: THREE.Group,
+  registry: AssetRegistry3D,
+  trackXPositions: number[],
+  options: {
+    corridorLen: number;
+    elevationY: number;
+    isElevatedViaduct: boolean;
+    zCenter?: number;
+    shaderMaterials?: THREE.ShaderMaterial[];
+  }
+): void {
+  const { corridorLen, elevationY, isElevatedViaduct, zCenter = 0, shaderMaterials } = options;
+  if (trackXPositions.length === 0) return;
+  const railGauge = 1.067; // 1067 mm Cape Gauge
+
+  const { ballastMat, sleeperGeo, sleeperMat, railFootMat, railHeadMat } = getTrackMaterials(
+    registry,
+    corridorLen,
+    isElevatedViaduct
+  );
+
+  // Pandrol fastening clip / tie plate
+  const clipGeo = registry.getBox(0.24, 0.055, 0.27);
+  const clipMat = registry.getStdMaterial('st:pandrol-clip', {
+    color: '#3f3b38',
+    roughness: 0.65,
+    metalness: 0.6,
+  });
+
   if (shaderMaterials && !shaderMaterials.includes(railHeadMat)) {
     shaderMaterials.push(railHeadMat);
   }

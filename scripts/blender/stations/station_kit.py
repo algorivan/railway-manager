@@ -15,6 +15,7 @@ import subprocess
 import sys
 
 import bpy
+import mathutils
 import numpy as np
 
 BAKE_SIZE = 1024
@@ -29,6 +30,7 @@ class StationMesh:
         self.specs = {}
         self.to_world = None
         self.group = None
+        self.smooth = set()
 
     def material(self, name, color, roughness=0.8, metallic=0.0, double_sided=False):
         self.specs[name] = (color, roughness, metallic, double_sided)
@@ -164,11 +166,51 @@ class StationMesh:
             self.poly(mat, [points[i] for i in face.vertices])
         bpy.data.objects.remove(ob)
 
+    def organic(self, mat, blobs, at=(0.0, 0.0, 0.0), turn=0.0, detail=0.16, faces=1400):
+        """
+        Smooth sculpture melted together from ellipsoids (x, y, z, rx, ry, rz[, tilt]) around `at`.
+        `turn` rotates it on the ground and `tilt` leans one blob forward, both in degrees.
+        """
+        data = bpy.data.metaballs.new("Sculpture")
+        data.resolution = data.render_resolution = detail
+        data.threshold = 0.1
+        for x, y, z, rx, ry, rz, *tilt in blobs:
+            element = data.elements.new(type="ELLIPSOID")
+            element.co = (x, y, z)
+            element.radius = 1.0
+            element.stiffness = 4.0
+            element.size_x, element.size_y, element.size_z = rx, ry, rz
+            if tilt:
+                element.rotation = mathutils.Euler((0.0, math.radians(tilt[0]), 0.0)).to_quaternion()
+        ob = bpy.data.objects.new("Sculpture", data)
+        bpy.context.scene.collection.objects.link(ob)
+        bpy.context.view_layer.update()
+        mesh = bpy.data.meshes.new_from_object(ob.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+        bpy.data.objects.remove(ob)
+        solid = bpy.data.objects.new("Sculpture", mesh)
+        bpy.context.scene.collection.objects.link(solid)
+        shrink = solid.modifiers.new("Shrink", "DECIMATE")
+        shrink.ratio = min(1.0, faces / max(1, sum(len(p.vertices) - 2 for p in mesh.polygons)))
+        bpy.context.view_layer.update()
+        result = solid.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh()
+        cos, sin = math.cos(math.radians(turn)), math.sin(math.radians(turn))
+        verts, polygons = self.parts.setdefault((self.group, mat), ([], []))
+        first = len(verts)
+        for v in result.vertices:
+            x, y, z = v.co
+            corner = (at[0] + x * cos - y * sin, at[1] + x * sin + y * cos, at[2] + z)
+            verts.append(self.to_world(*corner) if self.to_world else corner)
+        polygons.extend(tuple(first + i for i in p.vertices) for p in result.polygons)
+        self.smooth.add(mat)
+        bpy.data.objects.remove(solid)
+
     def build(self):
         objects = []
         for (group, name), (verts, faces) in self.parts.items():
             mesh = bpy.data.meshes.new(name)
             mesh.from_pydata(verts, [], faces)
+            if name in self.smooth:
+                mesh.shade_smooth()
             mesh.materials.append(bpy.data.materials.get(name) or self._build_material(name))
             ob = bpy.data.objects.new(name, mesh)
             bpy.context.scene.collection.objects.link(ob)
@@ -223,8 +265,14 @@ def pick_bake_device(scene):
     return "CPU"
 
 
-def bake_occlusion(objects, samples, size=BAKE_SIZE):
-    """Unwraps all meshes into one shared atlas and bakes ambient occlusion with Cycles."""
+def bake_occlusion(objects, samples, size=BAKE_SIZE, distance=AO_DISTANCE_M, clear=()):
+    """
+    Unwraps all meshes into one shared atlas and bakes ambient occlusion with Cycles. Materials in
+    `clear` are panes that cast no shade.
+    """
+    for ob in objects:
+        if ob.active_material.name in clear:
+            ob.visible_shadow = ob.visible_diffuse = False
     materials = list(dict.fromkeys(ob.active_material for ob in objects))
     groups = list(dict.fromkeys(ob.parent for ob in objects if ob.parent))
     for i, group in enumerate(groups):
@@ -235,7 +283,7 @@ def bake_occlusion(objects, samples, size=BAKE_SIZE):
     scene.cycles.samples = samples
     if scene.world is None:
         scene.world = bpy.data.worlds.new("World")
-    scene.world.light_settings.distance = AO_DISTANCE_M
+    scene.world.light_settings.distance = distance
 
     bpy.ops.object.select_all(action="DESELECT")
     for ob in objects:
@@ -298,8 +346,8 @@ def export_station(path):
             return
 
 
-def run_station(name, model):
-    """Builds, bakes and exports one station. `model` fills the StationMesh."""
+def run_station(name, model, **shading):
+    """Builds, bakes and exports one station. `model` fills the StationMesh, `shading` goes to the bake."""
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
     samples = int(argv[argv.index("--samples") + 1]) if "--samples" in argv else 64
     size = int(argv[argv.index("--size") + 1]) if "--size" in argv else BAKE_SIZE
@@ -309,7 +357,7 @@ def run_station(name, model):
     objects = m.build()
     tris = sum(len(p.vertices) - 2 for ob in objects for p in ob.data.polygons)
     print(f"[STATION] {tris} triangles, {len(objects)} materials")
-    bake_occlusion(objects, samples, size)
+    bake_occlusion(objects, samples, size, **shading)
     if "--blend" in argv:
         bpy.ops.wm.save_as_mainfile(filepath=argv[argv.index("--blend") + 1])
     for group in {ob.parent for ob in objects if ob.parent}:
