@@ -51,7 +51,8 @@ import {
   startDrill,
 } from './disruption';
 import {
-  LEAN_BOPO_DROP_PCT,
+  LEAN_BOPO_DROP,
+  LEAN_MAX_BOPO,
   LEAN_DAYS,
   getCostBaseline,
   getLeanProgress,
@@ -68,6 +69,7 @@ import {
   getRushHour,
   hasRelievedTrack,
   getSharedRoute,
+  getTrackToWiden,
   SHARE_TRIPS_TARGET,
 } from './trackLoad';
 import {
@@ -78,6 +80,7 @@ import {
   getDepartureTarget,
   getHolidayForecast,
   getHolidayProgress,
+  getHoldingTrack,
   getOverdueTrains,
   getTrafficBaseline,
   repeatHoliday,
@@ -510,7 +513,7 @@ export const CAMPAIGN_MISSIONS: readonly CampaignMissionDef[] = [
     id: 'CH8_EXAM',
     chapter: 8,
     title: 'Lebih Hemat',
-    summary: `Rata-rata BOPO ${LEAN_DAYS} hari turun ${LEAN_BOPO_DROP_PCT}% dari sebelum chapter ini, tanpa mengurangi trip.`,
+    summary: `Rata-rata BOPO ${LEAN_DAYS} hari turun ${LEAN_BOPO_DROP} poin dari sebelum chapter ini dan paling tinggi ${LEAN_MAX_BOPO}%, tanpa mengurangi trip.`,
     rewardRp: 11.6 * B,
     isExam: true,
     goalIds: ['lean_days'],
@@ -1107,7 +1110,7 @@ const GOAL_LIST: readonly CampaignGoalDef[] = [
       if (!marked) return null;
       const hasSingle = marked.segmentIds.some((id) => s.segments[id] && !s.segments[id].isDoubleTrack);
       return hasSingle
-        ? `${marked.title} masih punya petak tunggal. Jadikan jalur ganda, atau atur ulang jadwal relasi yang lewat sana.`
+        ? `Satu petak ganda di ${marked.title} sudah cukup. Bisa juga atur ulang jadwal relasi yang lewat sana.`
         : `${marked.title} sudah jalur ganda. Atur ulang jadwal salah satu relasinya supaya keretanya lebih tersebar.`;
     },
     isDone: hasRelievedTrack,
@@ -1122,7 +1125,7 @@ const GOAL_LIST: readonly CampaignGoalDef[] = [
       if (hasTrainOn(s, [best.route])) return null;
       return requiresInitialGapeka(best.route)
         ? `Simpan jadwal relasi ${best.route.name} dulu.`
-        : `Relasi ${best.route.name} belum punya kereta.`;
+        : `Relasi ${best.route.name} belum punya kereta.${getSpareTrains(s).length > 0 ? ' Pakai trainset cadanganmu.' : ''}`;
     },
     getProgress: (s) => ({ current: getSharedRoute(s)?.trips ?? 0, target: SHARE_TRIPS_TARGET, unit: 'trip' }),
     isDone: (s) => (getSharedRoute(s)?.trips ?? 0) >= SHARE_TRIPS_TARGET,
@@ -1136,8 +1139,12 @@ const GOAL_LIST: readonly CampaignGoalDef[] = [
       const segment = rush.segmentId && s.segments[rush.segmentId];
       if (!segment) return 'Kemarin belum ada kereta yang menuntaskan trip.';
       const facts = `Kemarin ${segment.name} dilewati ${rush.trips} kereta, rata-rata terlambat ${Math.round(rush.avgDelayMin)} menit.`;
-      if (rush.trips < RUSH_TRIPS_TARGET) return `${facts} Tambah jadwal atau trainset di sana.`;
-      return rush.avgDelayMin > RUSH_MAX_DELAY_MIN ? `${facts} Lebarkan petak tunggal atau sebar jadwalnya.` : facts;
+      if (rush.trips < RUSH_TRIPS_TARGET) return `${facts} Tambah satu trainset beserta jadwalnya, lalu lihat hasil besok.`;
+      if (rush.avgDelayMin <= RUSH_MAX_DELAY_MIN) return `${facts} Keretanya sudah cukup.`;
+      const widen = getTrackToWiden(s, segment.id);
+      return widen
+        ? `${facts} Keretanya sudah cukup. Jadikan ${widen.name} jalur ganda.`
+        : `${facts} Keretanya sudah cukup. Sebar jadwalnya.`;
     },
     getProgress: (s) => ({ current: getRushHour(s).streak, target: RUSH_STREAK_TARGET, unit: 'hari' }),
     unguided: true,
@@ -1233,10 +1240,13 @@ const GOAL_LIST: readonly CampaignGoalDef[] = [
       const progress = getHolidayProgress(s);
       if (!season?.exam || !progress) return null;
       const retry = season.exam.attempt > 1 ? 'Musim lalu belum lulus. ' : '';
+      const holding = getHoldingTrack(s);
+      const advice = holding ? ` Trip tertahan di rel tunggal. Jadikan ${holding.name} jalur ganda.` : '';
+      if (!isHoliday(s) && holding && retry) return `${retry}Lebaran mulai Hari ${season.startDay}.${advice}`;
       if (!isHoliday(s)) return `${retry}Lebaran mulai Hari ${season.startDay}. Tambah kursi sebelum hari itu.`;
       const facts = `${progress.passengers.toLocaleString('id-ID')} penumpang sejauh ini.`;
       if (progress.daysDone > 0 && progress.tripsPerDay < progress.minTrips) {
-        return `${facts} Baru ${progress.tripsPerDay} trip per hari, minimal ${progress.minTrips}.`;
+        return `${facts} Baru ${progress.tripsPerDay} trip per hari, minimal ${progress.minTrips}.${advice}`;
       }
       return s.reputation < season.exam.minReputation
         ? `${facts} Reputasi harus kembali ke ${(season.exam.minReputation / 20).toLocaleString('id-ID', { maximumFractionDigits: 1 })} bintang.`

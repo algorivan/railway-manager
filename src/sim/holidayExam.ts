@@ -8,7 +8,8 @@ import {
   getGameDay,
   type HolidaySeason,
 } from './holidaySeason';
-import type { DailyFinanceSnapshot, GameState, Route, RouteSchedule, Trainset } from './types';
+import type { DailyFinanceSnapshot, GameState, Route, RouteSchedule, TrackSegment, Trainset } from './types';
+import { getRushHour, getTrackToWiden } from './trackLoad';
 
 /** Chapter 9: ramalan, kesiapan armada, jadwal tambahan, dan ujian Arus Mudik */
 
@@ -162,6 +163,20 @@ export function getHolidayProgress(state: GameState): HolidayProgress | null {
     tripsPerDay: Math.floor(average(days, (d) => d.trips ?? 0)),
     minTrips: baseline.trips + HOLIDAY_EXTRA_TRIPS,
   };
+}
+
+const HELD_DELAY_MIN = 3;
+
+/**
+ * Petak tunggal yang menahan trip tambahan. Bila keretanya kemarin terlambat dan jumlah tripnya
+ * kurang, menambah kereta lagi hanya memperpanjang antrean persilangan.
+ */
+export function getHoldingTrack(state: GameState): TrackSegment | null {
+  const progress = getHolidayProgress(state);
+  const yesterday = (state.finance.dailyHistory ?? []).at(-1);
+  if (!progress || !yesterday || (yesterday.trips ?? 0) >= progress.minTrips) return null;
+  const { segmentId, avgDelayMin } = getRushHour(state);
+  return segmentId && avgDelayMin > HELD_DELAY_MIN ? getTrackToWiden(state, segmentId) : null;
 }
 
 /** Memajukan ujian Arus Mudik: umumkan musimnya, lalu nilai setelah hari ketujuh ditutup */

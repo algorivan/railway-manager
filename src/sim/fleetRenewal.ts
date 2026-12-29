@@ -5,11 +5,12 @@ import type { DailyFinanceSnapshot, GameState, Route } from './types';
 
 /** Chapter 8: traksi baru, armada lama, dan ujian Lebih Hemat */
 
+export const LEAN_BOPO_DROP = 8;
 /**
- * Dihitung sebagai bagian dari patokannya, bukan poin tetap: patokan yang diambil tepat setelah
- * menambah kereta sedang tinggi, lalu turun sendiri sampai 12 poin tanpa pemain berbuat apa-apa.
+ * Batas atas targetnya. Patokan yang diambil tepat setelah menambah banyak kereta sedang tinggi,
+ * lalu turun sendiri sampai 12 poin tanpa pemain berbuat apa-apa.
  */
-export const LEAN_BOPO_DROP_PCT = 20;
+export const LEAN_MAX_BOPO = 55;
 export const LEAN_DAYS = 5;
 
 /** Riset yang membuka lokomotif atau rangkaian listrik di luar generasi awal */
@@ -86,7 +87,7 @@ export function getLeanProgress(state: GameState): LeanProgress | null {
   const history = (state.finance.dailyHistory ?? []).filter((d) => d.day > (start.day ?? 0));
   const average = averageCost(history) ?? null;
   const days = Math.min(history.length, LEAN_DAYS);
-  const targetBopo = Math.round((baseline.bopoPct * (100 - LEAN_BOPO_DROP_PCT)) / 100);
+  const targetBopo = Math.min(LEAN_MAX_BOPO, baseline.bopoPct - LEAN_BOPO_DROP);
   return {
     targetBopo,
     minTrips: baseline.trips,

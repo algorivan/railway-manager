@@ -29,8 +29,16 @@ import { getMarketRecommendedFares } from './fareMarket';
 import { STARTER_CONSIST, getHubForHomeStation, type HomeStationId } from './homeStations';
 import { JAKARTA_IDS, SURABAYA_IDS, isJavaRoute } from './campaign';
 import { getDaopNumber } from './daop';
-import { getHolidayForecast } from './holidayExam';
-import { getBottlenecks, getSuggestedSharedPair, markTrackAction } from './trackLoad';
+import { getHoldingTrack, getHolidayForecast } from './holidayExam';
+import {
+  RUSH_MAX_DELAY_MIN,
+  RUSH_TRIPS_TARGET,
+  getBottlenecks,
+  getRushHour,
+  getSuggestedSharedPair,
+  getTrackToWiden,
+  markTrackAction,
+} from './trackLoad';
 import { getActiveHazards, getRescueCoverage } from './disruption';
 import { findCheapestCorridorPath } from './corridorPath';
 import { getLinkPath, getWestResearch, type LinkGoal } from './javaLink';
@@ -379,25 +387,45 @@ export async function playToChapterSeven(p: Playthrough): Promise<Playthrough> {
   return p;
 }
 
-/** Chapter 7 tuntas: koridor asal menjadi jalur ganda, dua relasi di sana mendapat kereta dan jadwal rapat */
+/** Chapter 7 tuntas: satu petak dibenahi, cadangan dipakai di relasi baru, lalu kereta ditambah satu per hari */
 export async function playToChapterEight(p: Playthrough): Promise<Playthrough> {
   p.act('tandai petak', (s) => markTrackAction(s, getBottlenecks(s)[0].segmentId));
   // Dua relasi di koridor asal: ekonomi pertama dan eksekutif dari Chapter 4
   const [economy, , executive] = Object.keys(p.state.routes);
-  for (const id of p.state.routes[economy].segmentIds) {
-    if (!p.state.segments[id].isDoubleTrack) await actWhenAffordable(p, 'jalur ganda', (s) => upgradeSegmentDoubleTrackAction(s, id));
-  }
-  for (const [i, routeId] of [economy, executive].entries()) {
-    await addTrain(p, routeId, 'origin');
-    await addTrain(p, routeId, 'terminus');
-    const start = 300 + i * 30;
-    p.act('jadwal rapat', (s) =>
-      withTrips(s, routeId, 6, { configured: true, headwayMin: 120, firstDepartureMin: start, returnDepartureMin: start + 60 })
-    );
-  }
+  const addTrips = (routeId: string, extra: number) => {
+    const trips = p.state.routes[routeId].schedule.tripsPerDay + extra;
+    p.act('tambah jadwal', (s) => withTrips(s, routeId, trips, { configured: true, headwayMin: Math.floor(1080 / trips) }));
+  };
+  const widen = (segmentId: string) => {
+    const track = getTrackToWiden(p.state, segmentId);
+    if (track) p.state = upgradeSegmentDoubleTrackAction(p.state, track.id);
+  };
+  const marked = p.state.campaign!.markedTrack!;
+  const relieved = upgradeSegmentDoubleTrackAction(p.state, marked.segmentId);
+  if (relieved !== p.state) p.state = relieved;
+  else addTrips(Object.keys(marked.schedules)[0], 1);
+  await operate(p, 1, () => p.goal === 'share_track');
+
   const pair = getSuggestedSharedPair(p.state)!;
-  await addTrain(p, openRoute(p, pair.fromId, pair.toId, 2), 'origin');
-  await operate(p, 14, () => p.state.campaign!.chapter > 7);
+  const shared = openRoute(p, pair.fromId, pair.toId, 2);
+  const spare = p.trainIds.find((id) => !p.state.trainsets[id].routeId)!;
+  p.act('pakai cadangan', (s) => assignTrainsetToRouteAction(s, spare, shared, 'origin'));
+  await operate(p, 12, () => p.goal === 'rush_hour');
+
+  for (let day = 0; day < 30 && p.state.campaign!.chapter < 8; day++) {
+    const rush = getRushHour(p.state);
+    if (rush.segmentId && rush.trips >= RUSH_TRIPS_TARGET && rush.avgDelayMin > RUSH_MAX_DELAY_MIN) widen(rush.segmentId);
+    if (rush.trips < RUSH_TRIPS_TARGET) {
+      const bought = buyStarterTrainset(p.state, `KA Uji ${p.trainIds.length + 1}`);
+      if (bought !== p.state) {
+        p.state = bought;
+        const routeId = day % 2 ? executive : economy;
+        addTrips(routeId, 2);
+        p.act('tugaskan', (s) => assignTrainsetToRouteAction(s, p.trainIds.at(-1)!, routeId, day % 4 < 2 ? 'origin' : 'terminus'));
+      }
+    }
+    await operate(p, 1, () => p.state.campaign!.chapter > 7);
+  }
   return p;
 }
 
@@ -441,7 +469,12 @@ export async function playToChapterTen(p: Playthrough): Promise<Playthrough> {
     await addTrain(p, route.id, 'terminus');
     p.act('jadwal tambahan', (s) => withTrips(s, route.id, trips, { configured: true, headwayMin: Math.floor(1080 / trips) }));
   }
-  await operate(p, 14, () => p.state.campaign!.chapter > 9);
+  // Bila tripnya tertahan rel tunggal, kartu misi menunjuk petak yang perlu dilebarkan
+  for (let day = 0; day < 21 && p.state.campaign!.chapter < 10; day++) {
+    const holding = getHoldingTrack(p.state);
+    if (holding) p.state = upgradeSegmentDoubleTrackAction(p.state, holding.id);
+    await operate(p, 1, () => p.state.campaign!.chapter > 9);
+  }
   return p;
 }
 

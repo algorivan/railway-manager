@@ -1,12 +1,13 @@
 import { canServiceStopAtStation } from './mapOverrides';
 import { findShortestUnlockedPath, getInterCityCorridorBundles } from './engine';
 import { getServedRoutes } from './disruption';
-import type { GameState, Route, RouteFinanceDay, RouteSchedule } from './types';
+import type { GameState, Route, RouteFinanceDay, RouteSchedule, TrackSegment } from './types';
 
 /** Chapter 7: kepadatan jalur, petak yang ditandai, dan ujian Jam Sibuk */
 
 export const RUSH_TRIPS_TARGET = 20;
-export const RUSH_MAX_DELAY_MIN = 5;
+/** Setara ambang tepat waktu di game */
+export const RUSH_MAX_DELAY_MIN = 8;
 export const RUSH_STREAK_TARGET = 3;
 
 const dayOf = (route: Route, day: number): RouteFinanceDay | undefined => {
@@ -181,6 +182,18 @@ export interface RushHour {
 
 const isRush = (load: SegmentLoad | undefined): boolean =>
   load !== undefined && load.trips >= RUSH_TRIPS_TARGET && load.delayMin / load.trips <= RUSH_MAX_DELAY_MIN;
+
+/** Petak tunggal yang paling menahan persilangan, di relasi yang melewati petak ini: panjang dan ramai */
+export function getTrackToWiden(state: GameState, segmentId: string): TrackSegment | null {
+  const loads = getSegmentLoads(state, state.lastDailySettlementDay - 1);
+  const pressure = (s: TrackSegment) => (loads.get(s.id)?.trips ?? 0) * s.distanceKm;
+  return (
+    routesOn(state, [segmentId])
+      .flatMap((r) => r.segmentIds.map((id) => state.segments[id]))
+      .filter((s) => s && !s.isDoubleTrack)
+      .sort((a, b) => pressure(b) - pressure(a))[0] ?? null
+  );
+}
 
 export function getRushHour(state: GameState): RushHour {
   const yesterday = state.lastDailySettlementDay - 1;

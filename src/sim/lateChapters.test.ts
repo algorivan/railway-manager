@@ -10,7 +10,7 @@ import { advanceHolidayExam, repeatHoliday } from './holidayExam';
 import { advanceUnion, getUnionStreak } from './javaUnion';
 import { getWestResearch } from './javaLink';
 import { RESEARCH_NODE_MAP, isResearchHeldByChapter } from './researchTree';
-import { getSegmentLoads, hasRelievedTrack, markTrackAction, getBottlenecks } from './trackLoad';
+import { getSegmentLoads, getTrackToWiden, hasRelievedTrack, markTrackAction, getBottlenecks } from './trackLoad';
 import type { DailyFinanceSnapshot, GameState } from './types';
 
 const base = playToChapterFour('SGU').state;
@@ -110,6 +110,19 @@ describe('Chapter 7', () => {
     expect(markTrackAction(state, 'TIDAK_ADA')).toBe(state);
   });
 
+  it('petak yang disarankan dilebarkan adalah petak tunggal yang paling panjang dan ramai', () => {
+    const state = busy();
+    const route = Object.values(state.routes)[0];
+    const single = { ...state, segments: { ...state.segments } };
+    for (const id of route.segmentIds) single.segments[id] = { ...single.segments[id], isDoubleTrack: false };
+    const picked = getTrackToWiden(single, route.segmentIds[0])!;
+    const loads = getSegmentLoads(single, single.lastDailySettlementDay - 1);
+    const pressure = (id: string) => (loads.get(id)?.trips ?? 0) * single.segments[id].distanceKm;
+    expect(pressure(picked.id)).toBe(Math.max(...route.segmentIds.map(pressure)));
+    for (const id of Object.keys(single.segments)) single.segments[id] = { ...single.segments[id], isDoubleTrack: true };
+    expect(getTrackToWiden(single, route.segmentIds[0])).toBeNull();
+  });
+
   it('Berbagi Rel hanya menghitung relasi yang dibuka setelah jalurnya ditandai', () => {
     const state = busy();
     const marked = markTrackAction(state, getBottlenecks(state)[0].segmentId);
@@ -137,8 +150,8 @@ describe('Chapter 8', () => {
     )!;
 
   it('menilai rata-rata lima hari penuh dan tidak menerima trip yang berkurang', () => {
-    expect(lean(48, 10).isPassed).toBe(true);
-    expect(lean(49, 10).isPassed).toBe(false);
+    expect(lean(52, 10).isPassed).toBe(true);
+    expect(lean(53, 10).isPassed).toBe(false);
     expect(lean(40, 9).isPassed).toBe(false);
     expect(lean(40, 10, 4).isPassed).toBe(false);
   });
@@ -147,6 +160,14 @@ describe('Chapter 8', () => {
 describe('Reputasi dari kereta tepat waktu', () => {
   it('batas hariannya mengecil makin dekat lima bintang', () => {
     expect([20, 60, 80, 90, 100].map(getDailyTripReputationLimit)).toEqual([8, 8, 4, 2, 0]);
+  });
+});
+
+describe('Target Lebih Hemat', () => {
+  it('8 poin di bawah patokan, paling tinggi 55%', () => {
+    const target = (bopoPct: number) =>
+      getLeanProgress(at(8, { chapterStart: { chapter: 8, daops: [], contractsCompleted: 0, day: 5, cost: { bopoPct, trips: 10 } } }))!.targetBopo;
+    expect([54, 63, 85].map(target)).toEqual([46, 55, 55]);
   });
 });
 
