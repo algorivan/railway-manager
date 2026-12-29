@@ -173,7 +173,7 @@ export function CheatPanel() {
               </span>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 6 }}>
               {CASH_PRESETS.map((amount) => (
                 <button
                   key={amount}

@@ -210,6 +210,7 @@
   pointer-events: none;
 }
 
+.st3d-topbar-right,
 .st3d-topbar-right > * {
   flex-shrink: 0;
 }
@@ -322,6 +323,8 @@
 }
 
 .st3d-picker-select {
+  min-width: 0;
+  text-overflow: ellipsis;
   appearance: none;
   background: transparent;
   border: 0;
@@ -932,6 +935,13 @@
   font-weight: 900;
   color: var(--cobalt);
   flex-shrink: 0;
+}
+
+/* Between phones and desktop everything shares one row, so the longest label goes too */
+@media (min-width: 721px) and (max-width: 1020px) {
+  .st3d-topbar-right .st3d-back-btn > span {
+    display: none;
+  }
 }
 
 @media (max-width: 1020px) {

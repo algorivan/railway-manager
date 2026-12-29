@@ -676,6 +676,7 @@ export function Station3DModal({ hudHidden = false }: { hudHidden?: boolean } = 
             type="button"
             className="st3d-back-btn"
             title="Sembunyikan semua menu (H)"
+            aria-label="Mode sinematik"
             onClick={toggleCinematic}
           >
             <Clapperboard size={14} />
