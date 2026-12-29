@@ -11,6 +11,8 @@ import type { CompanyProfile } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
 import { CorridorUnlockDrawer } from './CorridorUnlockDrawer';
 import { MissionPsoPanel } from './MissionPsoPanel';
+import { NetworkTab } from './route/NetworkTab';
+import type { CorridorFilterState } from './route/routePanelState';
 
 vi.mock('../store/useGameStore', () => ({ useGameStore: vi.fn() }));
 
@@ -110,5 +112,28 @@ describe('CorridorUnlockDrawer & 100-Mission MissionPsoPanel', () => {
     // Best-practice: never spoil/flood future chapter missions upfront!
     expect(html).not.toContain('Maharaja Rel Nusantara');
     expect(html).not.toContain('BAB 10');
+  });
+
+  it('shows every corridor distance with one decimal at most', () => {
+    const game = createNewGame(TEST_COMPANY, 1_000, 42);
+    const long = getInterCityCorridorBundles(game).flatMap((corridor) => {
+      bindStore({ game, selectedSegmentId: corridor.segmentIds[0] });
+      const html = renderToStaticMarkup(<CorridorUnlockDrawer />);
+      return html.match(/\d+\.\d{2,}(?= km)/g) ?? [];
+    });
+    expect(long).toEqual([]);
+
+    bindStore({ game });
+    const corridors: CorridorFilterState = {
+      corridorSearch: '',
+      setCorridorSearch: vi.fn(),
+      corridorFilter: 'all',
+      setCorridorFilter: vi.fn(),
+      expandedCorridorId: null,
+      setExpandedCorridorId: vi.fn(),
+    };
+    const cards = renderToStaticMarkup(<NetworkTab game={game} corridors={corridors} unlockedStations={[]} routes={[]} />);
+    expect(cards).toContain(' km');
+    expect(cards.match(/\d+\.\d{2,}(?= km)/g)).toBeNull();
   });
 });

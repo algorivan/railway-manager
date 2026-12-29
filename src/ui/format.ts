@@ -16,3 +16,8 @@ export function formatRupiahCompact(amount: number): string {
 export function formatRupiahExact(amount: number): string {
   return `Rp ${Math.round(amount).toLocaleString('id-ID')}`;
 }
+
+/** Sums of segment lengths carry floating point noise (69.89999999999999), so show one decimal at most */
+export function formatKm(km: number): string {
+  return `${Number(km.toFixed(1))} km`;
+}
