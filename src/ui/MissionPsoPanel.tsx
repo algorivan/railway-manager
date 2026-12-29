@@ -32,6 +32,7 @@ import {
 } from '../sim/engine';
 import type { GovContractSchemeId } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
+import { usePacedGame } from './usePacedGame';
 import { StatusMark } from './Chips';
 import { PriceTag } from './PriceTag';
 import { formatRupiahExact } from './format';
@@ -73,7 +74,7 @@ export function MissionPsoPanel({
 }: {
   initialTab?: 'career' | 'pso' | 'news';
 }) {
-  const game = useGameStore((s) => s.game);
+  const game = usePacedGame();
   const setActivePanel = useGameStore((s) => s.setActivePanel);
   const openRoutePanelTab = useGameStore((s) => s.openRoutePanelTab);
   const focusMapForCorridorUnlock = useGameStore((s) => s.focusMapForCorridorUnlock);

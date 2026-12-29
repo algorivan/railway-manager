@@ -14,8 +14,9 @@ import {
   getRouteSlotCoverageSummary,
   updateRouteScheduleAction,
 } from './engine';
+import { estimateSegmentBoarding, type SegmentBoardingMemo } from './economy';
 import { compactGameState, expandGameState } from './stateCompact';
-import type { CompanyProfile } from './types';
+import type { CompanyProfile, GameState } from './types';
 
 function makeTestCompany(name: string): CompanyProfile {
   return {
@@ -58,6 +59,50 @@ describe('Performance & Lag Regression Guards', () => {
       cloned.segments[firstSegId].isElectrified
     );
     expect(expanded!.segments[firstSegId].waypoints).toEqual(cloned.segments[firstSegId].waypoints);
+  });
+
+  it('gives the same boarding figures with and without shared per-segment results', () => {
+    let g: GameState = { ...createNewGame(makeTestCompany('PT Memo Rail')), cash: 1e12 };
+    g = createRouteAction(g, {
+      name: 'KA Memo A',
+      fromId: 'GMR',
+      toId: 'BD',
+      fares: { economy: 100000, executive: 200000, luxury: 400000 },
+    });
+    const base = Object.values(g.routes)[0];
+    const rival = { ...base, id: 'route_memo_b', name: 'KA Memo B', fares: { economy: 80000, executive: 170000, luxury: 380000 } };
+    g = { ...g, routes: { ...g.routes, [rival.id]: rival } };
+    for (const carriage of ['K1_EXEC', 'K3_STD']) {
+      g = buyTrainsetAction(g, {
+        name: carriage,
+        livery: 'modern',
+        locoSpecId: 'CC206',
+        carriageSpecIds: [carriage, carriage, 'P_POWER'],
+      });
+    }
+    const trains = Object.values(g.trainsets);
+    const routes = Object.values(g.routes).map((r, i) => ({
+      ...r,
+      active: true,
+      // A custom local fare takes the path that evaluates each segment's own market
+      localFares: i === 0 ? { [r.segmentIds[0]]: { economy: 60000, executive: 90000, luxury: 250000 } } : r.localFares,
+    }));
+    g = { ...g, routes: Object.fromEntries(routes.map((r) => [r.id, r])) };
+    expect(trains.length).toBeGreaterThanOrEqual(2);
+    expect(routes.length).toBeGreaterThanOrEqual(2);
+
+    const memo: SegmentBoardingMemo = new Map();
+    for (const route of routes) {
+      for (const segId of route.segmentIds) {
+        const km = g.segments[segId].distanceKm;
+        for (const train of trains) {
+          expect(estimateSegmentBoarding(g, train, route, segId, km, memo)).toEqual(
+            estimateSegmentBoarding(g, train, route, segId, km)
+          );
+        }
+      }
+    }
+    expect(memo.size).toBeGreaterThan(0);
   });
 
   it('reuses cached emplasemen, aligned segment polylines, and ordered route arcs and invalidates on track changes', () => {

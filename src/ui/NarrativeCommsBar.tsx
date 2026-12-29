@@ -46,6 +46,7 @@ import {
 } from '../sim/scenarioEvents';
 import type { GameState } from '../sim/types';
 import { useGameStore, type PhoneAppId } from '../store/useGameStore';
+import { usePacedGame } from './usePacedGame';
 import { ADVISOR_META, AdvisorPortrait } from './AdvisorPortrait';
 import {
   DemandPulseApp,
@@ -157,7 +158,7 @@ export function NarrativeCommsBar({
 }: {
   initialChatView?: 'list' | 'group' | 'ai';
 } = {}) {
-  const game = useGameStore((s) => s.game);
+  const game = usePacedGame();
   const dialogueSceneOverride = useGameStore((s) => s.dialogueSceneOverride);
   const dialogueTurnIndex = useGameStore((s) => s.dialogueTurnIndex);
   const dialogueMinimized = useGameStore((s) => s.dialogueMinimized);

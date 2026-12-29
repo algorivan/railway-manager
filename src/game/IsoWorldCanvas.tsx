@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { Application, Container, Graphics, Sprite, Text, TextStyle } from 'pixi.js';
+import { Application, Container, Graphics, Sprite, Text, TextStyle, UPDATE_PRIORITY } from 'pixi.js';
 import { sfx } from '../audio/sfx';
 import { spatialAudio } from '../audio/spatialAmbient';
 import {
@@ -93,6 +93,7 @@ import {
 import { createCityNightLights } from './cityNightLights';
 import { drawRiverBridge, getRiverCrossings } from './riverBridges';
 import { buildJavaTerrainLayer } from './worldTextures';
+import { getLineEnds, getPolylineForZoom } from './lineDetail';
 
 interface SmokeParticle {
   x: number;
@@ -166,6 +167,13 @@ function sampleTrainAlongSpline(
     depoSlotIndex,
     unitLenWorld
   );
+}
+
+function hideTrainVisual(visual: PooledTrainVisual): void {
+  visual.loco.visible = false;
+  if (visual.secondaryLoco) visual.secondaryLoco.visible = false;
+  visual.badge.visible = false;
+  for (const carriage of visual.carriages) carriage.visible = false;
 }
 
 function distPointToSegment(
@@ -278,8 +286,10 @@ export function IsoWorldCanvas() {
       app.canvas.style.pointerEvents = 'auto';
       app.canvas.style.display = 'block';
 
-      const world = new Container();
-      const terrainHost = new Container();
+      // Render groups: moving the camera changes one matrix on the GPU instead of every vertex on the CPU.
+      // Layers that rarely change get their own group, so moving trains do not make them rebuild.
+      const world = new Container({ isRenderGroup: true });
+      const terrainHost = new Container({ isRenderGroup: true });
       let currentTheme = useGameStore.getState().mapTheme;
       terrainHost.addChild(buildJavaTerrainLayer(currentTheme));
 
@@ -287,11 +297,11 @@ export function IsoWorldCanvas() {
       const bridgesLayer = new Graphics();
       const tracksLayer = new Graphics();
       const emplasemenLayer = new Graphics();
-      const emplasemenLabelsLayer = new Container();
+      const emplasemenLabelsLayer = new Container({ isRenderGroup: true });
       const signalDynamicLayer = new Graphics();
       const facilitiesLayer = new Graphics();
       const stationHighlightLayer = new Graphics();
-      const stationsLayer = new Container();
+      const stationsLayer = new Container({ isRenderGroup: true });
       const smokeLayer = new Graphics();
       const carriagesLayer = new Container();
       const locomotivesLayer = new Container();
@@ -300,7 +310,7 @@ export function IsoWorldCanvas() {
       const upperLocomotivesLayer = new Container();
       const badgeLeadersLayer = new Graphics();
       const trainBadgesLayer = new Container();
-      const labelsLayer = new Container();
+      const labelsLayer = new Container({ isRenderGroup: true });
       const stationBubblesLayer = new Graphics();
       const stationBubbleLabelsLayer = new Container();
       const trackEditorLayer = new Graphics();
@@ -2295,6 +2305,19 @@ export function IsoWorldCanvas() {
       let fpsFrameCount = 0;
       let fpsLastSampleMs = performance.now();
 
+      // While a menu or the 3D view covers the map, its last frame stays on the canvas and nothing is drawn
+      let drawingPaused = false;
+      const setDrawingPaused = (paused: boolean) => {
+        if (paused === drawingPaused) return;
+        drawingPaused = paused;
+        if (paused) app.ticker.remove(app.render, app);
+        else app.ticker.add(app.render, app, UPDATE_PRIORITY.LOW);
+      };
+      // Resizing clears the canvas, which still shows around a small menu such as the settings
+      app.renderer.on('resize', () => {
+        if (drawingPaused) app.render();
+      });
+
       let ticksSeen = 0;
       app.ticker.add(() => {
         // Pixi paints after the callbacks, so the second tick means one full frame is on screen
@@ -2339,7 +2362,7 @@ export function IsoWorldCanvas() {
 
         // Pause 2D PixiJS world draw work whenever a full-page panel or 3D Station Diorama covers the screen!
         if (store.station3DId || store.activePanel !== null) {
-          if (world.visible) world.visible = false;
+          setDrawingPaused(true);
           // Silence 2D ambient when a full-page UI menu covers the screen (3D Station drives its own spatial audio)
           if (store.activePanel !== null && !store.station3DId && !silencedByFullPanel) {
             silencedByFullPanel = true;
@@ -2348,7 +2371,7 @@ export function IsoWorldCanvas() {
           return;
         }
         silencedByFullPanel = false;
-        if (!world.visible) world.visible = true;
+        setDrawingPaused(false);
 
         // Apply live visual layer toggles from GameSettings (zero overhead when toggled!)
         const cfg = store.settings;
@@ -2687,16 +2710,14 @@ export function IsoWorldCanvas() {
                     ? 0.68
                     : 0.42;
               for (let i = 0; i < pts.length - 1; i += 2) {
-                tracksLayer
-                  .moveTo(pts[i].x, pts[i].y)
-                  .lineTo(pts[i + 1].x, pts[i + 1].y)
-                  .stroke({
-                    color,
-                    width: dashWidth,
-                    alpha: dashAlpha,
-                    cap: 'round',
-                  });
+                tracksLayer.moveTo(pts[i].x, pts[i].y).lineTo(pts[i + 1].x, pts[i + 1].y);
               }
+              tracksLayer.stroke({
+                color,
+                width: dashWidth,
+                alpha: dashAlpha,
+                cap: getLineEnds(dashWidth, camera.scale).cap,
+              });
               continue;
             }
 
@@ -2716,8 +2737,9 @@ export function IsoWorldCanvas() {
 
             // Below 85% zoom: optional electrification overlay ribbon; at 85%+ zoom NO colored background behind rails!
             if (!isEmplasemenDetail && electric && (seg.isElectrified || works?.includes(seg.id))) {
-              tracksLayer.moveTo(pts[0].x, pts[0].y);
-              for (const pt of pts.slice(1)) tracksLayer.lineTo(pt.x, pt.y);
+              const ribbon = getPolylineForZoom(pts, camera.scale);
+              tracksLayer.moveTo(ribbon[0].x, ribbon[0].y);
+              for (let i = 1; i < ribbon.length; i++) tracksLayer.lineTo(ribbon[i].x, ribbon[i].y);
               tracksLayer.stroke({
                 color: seg.isElectrified ? 0x13ba8c : 0xf28c24,
                 width: Math.max(1.8 * invScale, railWorldScale * 2.2),
@@ -2736,20 +2758,21 @@ export function IsoWorldCanvas() {
 
             // Crisp electric-cyan LAA 1500V DC overhead contact wire (aligned seamlessly with throat endpoints at 85%+!)
             if (seg.isElectrified) {
-              const laaPts: ReadonlyArray<{ x: number; y: number }> = isEmplasemenDetail
-                ? poly.openPts
-                : pts;
+              const laaPts = getPolylineForZoom<{ x: number; y: number }>(
+                isEmplasemenDetail ? poly.openPts : pts,
+                camera.scale
+              );
+              const laaWidth = isEmplasemenDetail
+                ? Math.max(0.025, 0.7 * invScale)
+                : Math.max(0.75 * invScale, 0.52 * railWorldScale);
               if (laaPts.length >= 2) {
                 tracksLayer.moveTo(laaPts[0].x, laaPts[0].y);
                 for (let i = 1; i < laaPts.length; i++) tracksLayer.lineTo(laaPts[i].x, laaPts[i].y);
                 tracksLayer.stroke({
                   color: currentTheme === 'dark' ? 0x38bdf8 : 0x0284c7,
-                  width: isEmplasemenDetail
-                    ? Math.max(0.025, 0.7 * invScale)
-                    : Math.max(0.75 * invScale, 0.52 * railWorldScale),
+                  width: laaWidth,
                   alpha: isStrategic ? 0.85 : isEmplasemenDetail ? 0.62 : 0.70,
-                  cap: 'round',
-                  join: 'round',
+                  ...getLineEnds(laaWidth, camera.scale),
                 });
               }
             }
@@ -2767,31 +2790,31 @@ export function IsoWorldCanvas() {
               const poly = getAlignedSegmentPolyline(curGame, seg);
               if (!segIntersectsTrackView(poly.points)) continue;
               if (isEmplasemenDetail) {
-                const aligned = poly.openPts;
+                const aligned = getPolylineForZoom(poly.openPts, camera.scale);
                 if (aligned.length < 2) continue;
                 const sideOff = (seg.isDoubleTrack ? DOUBLE_TRACK_LANE_OFFSET : 0) + 0.14;
                 tracksLayer.moveTo(aligned[0].x + aligned[0].nx * sideOff, aligned[0].y + aligned[0].ny * sideOff);
                 for (let i = 1; i < aligned.length; i++) {
                   tracksLayer.lineTo(aligned[i].x + aligned[i].nx * sideOff, aligned[i].y + aligned[i].ny * sideOff);
                 }
+                const indicatorWidth = Math.max(0.032, 1.15 * invScale);
                 tracksLayer.stroke({
                   color: col,
-                  width: Math.max(0.032, 1.15 * invScale),
+                  width: indicatorWidth,
                   alpha: 0.82,
-                  cap: 'round',
-                  join: 'round',
+                  ...getLineEnds(indicatorWidth, camera.scale),
                 });
               } else {
-                const pts = poly.points;
+                const pts = getPolylineForZoom(poly.points, camera.scale);
                 if (pts.length < 2) continue;
                 tracksLayer.moveTo(pts[0].x, pts[0].y);
                 for (let i = 1; i < pts.length; i++) tracksLayer.lineTo(pts[i].x, pts[i].y);
+                const tintWidth = Math.max(1.8 * invScale, 3.0 * railWorldScale);
                 tracksLayer.stroke({
                   color: col,
-                  width: Math.max(1.8 * invScale, 3.0 * railWorldScale),
+                  width: tintWidth,
                   alpha: isStrategic ? 0.36 : 0.22,
-                  cap: 'round',
-                  join: 'round',
+                  ...getLineEnds(tintWidth, camera.scale),
                 });
               }
             }
@@ -2808,7 +2831,7 @@ export function IsoWorldCanvas() {
             for (const sid of hlIds) {
               const seg = curGame.segments[sid];
               if (!seg) continue;
-              const pts = getAlignedSegmentPolyline(curGame, seg).points;
+              const pts = getPolylineForZoom(getAlignedSegmentPolyline(curGame, seg).points, camera.scale);
               if (pts.length < 2) continue;
               tracksLayer.moveTo(pts[0].x, pts[0].y);
               for (let i = 1; i < pts.length; i++) tracksLayer.lineTo(pts[i].x, pts[i].y);
@@ -3341,12 +3364,7 @@ export function IsoWorldCanvas() {
         for (const train of Object.values(curGame.trainsets)) {
           if ((train.status === 'parked' && !train.activeShuntRun) || train.status === 'maintenance') {
             const existing = trainPool.get(train.id);
-            if (existing) {
-              existing.loco.visible = false;
-              if (existing.secondaryLoco) existing.secondaryLoco.visible = false;
-              existing.badge.visible = false;
-              for (const cs of existing.carriages) cs.visible = false;
-            }
+            if (existing) hideTrainVisual(existing);
             continue;
           }
 
@@ -3377,12 +3395,7 @@ export function IsoWorldCanvas() {
           // at 85%+ emplasemen zoom or when explicitly selected, render them cleanly on their assigned tracks/sidings!
           if (isWaitingAtStation && !isEmplasemenDetail && !isSelectedOrFollowed) {
             const existing = trainPool.get(train.id);
-            if (existing) {
-              existing.loco.visible = false;
-              if (existing.secondaryLoco) existing.secondaryLoco.visible = false;
-              existing.badge.visible = false;
-              for (const cs of existing.carriages) cs.visible = false;
-            }
+            if (existing) hideTrainVisual(existing);
             continue;
           }
 
@@ -3528,6 +3541,29 @@ export function IsoWorldCanvas() {
             carLayouts.push({ specId, w: cW, h: cH, centerOffset });
           }
 
+          // Cheap first pass: a running train is on its current segment, so if that whole segment is out of view
+          // the exact position is not worth working out
+          const runningRoute =
+            train.status === 'running' && !train.activeShuntRun && train.routeId
+              ? curGame.routes[train.routeId]
+              : undefined;
+          const runningSeg = runningRoute
+            ? curGame.segments[runningRoute.segmentIds[train.currentSegmentIndex]]
+            : undefined;
+          if (runningSeg) {
+            const b = getPolylineBounds(getAlignedSegmentPolyline(curGame, runningSeg).points);
+            const pad = Math.max(30, totalConsistWorldLen + 24 * invScale);
+            if (
+              b.maxX < viewBounds.minX - pad ||
+              b.minX > viewBounds.maxX + pad ||
+              b.maxY < viewBounds.minY - pad ||
+              b.minY > viewBounds.maxY + pad
+            ) {
+              hideTrainVisual(visual);
+              continue;
+            }
+          }
+
           const headSample = sampleTrainAlongSpline(
             curGame,
             train,
@@ -3568,10 +3604,7 @@ export function IsoWorldCanvas() {
             headVisY < viewBounds.minY - trainCullPad ||
             headVisY > viewBounds.maxY + trainCullPad
           ) {
-            visual.loco.visible = false;
-            if (visual.secondaryLoco) visual.secondaryLoco.visible = false;
-            visual.badge.visible = false;
-            for (let i = 0; i < visual.carriages.length; i++) visual.carriages[i].visible = false;
+            hideTrainVisual(visual);
             continue;
           }
           const renderDetailedCarriages = !isStrategic || isSelectedOrFollowed;

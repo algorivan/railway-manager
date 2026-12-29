@@ -3360,7 +3360,22 @@ export function isTrainOnElevatedDeck(game: GameState, train: Trainset): boolean
  * Checks whether two consecutive stitched segments reverse direction (or meet at a dead-end terminus like JAKK),
  * requiring realistic advance-into-station-then-reverse (langsir maju-mundur) instead of folding into a hairpin V!
  */
+/** Keyed on stitched route items, which are rebuilt whenever the network they come from changes. */
+const reversalCache = new WeakMap<StitchedRouteSegment, { next: StitchedRouteSegment; reverses: boolean }>();
+
 function segmentsReverseAtBoundary(
+  game: Pick<GameState, 'stations' | 'segments'>,
+  prevSeg: StitchedRouteSegment,
+  nextSeg: StitchedRouteSegment
+): boolean {
+  const hit = reversalCache.get(prevSeg);
+  if (hit && hit.next === nextSeg) return hit.reverses;
+  const reverses = computeSegmentsReverseAtBoundary(game, prevSeg, nextSeg);
+  reversalCache.set(prevSeg, { next: nextSeg, reverses });
+  return reverses;
+}
+
+function computeSegmentsReverseAtBoundary(
   game: Pick<GameState, 'stations' | 'segments'>,
   prevSeg: StitchedRouteSegment,
   nextSeg: StitchedRouteSegment

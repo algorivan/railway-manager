@@ -17,6 +17,7 @@ import {
 import { SAVE_SLOT_IDS } from '../sim/storage';
 import type { SaveSlotId } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
+import { usePacedGame } from './usePacedGame';
 import {
   CADENCE_LABELS,
   getNotificationPermissionStatus,
@@ -46,7 +47,7 @@ function formatDateTime(ts: number): string {
 }
 
 export function SaveSlotsPanel() {
-  const game = useGameStore((s) => s.game);
+  const game = usePacedGame();
   const saveSlots = useGameStore((s) => s.saveSlots);
   const activeSaveSlotId = useGameStore((s) => s.activeSaveSlotId);
   const setActivePanel = useGameStore((s) => s.setActivePanel);

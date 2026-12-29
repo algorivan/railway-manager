@@ -231,6 +231,7 @@ import {
 } from '../sim/mapOverrides';
 import { getStationFreightTerminal } from '../sim/freight';
 import { invalidateEmplasemenGeometryCaches } from '../game/stationEmplasemen2D';
+import { markTickedGame } from './tickedGames';
 import {
   rebuildDepotTracksAndWesels,
   resolveStationLayoutConfig,
@@ -2150,6 +2151,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         allEvents.length > 0 ? [...activeFloaters, ...allEvents].slice(-16) : activeFloaters;
 
       persistIfNeeded(curState, false);
+      markTickedGame(curState);
       set({ game: curState, floatingEvents: mergedFloaters });
 
       // Track daily economy balancing telemetry on day rollover

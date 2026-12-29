@@ -10,6 +10,7 @@ import {
 } from '../sim/engine';
 import type { AccidentIncident, GameState, TrackHazard, TrainStatus } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
+import { usePacedGame } from './usePacedGame';
 
 const STATUS_SHORT: Record<TrainStatus, string> = {
   running: 'MELAJU',
@@ -236,7 +237,8 @@ export function buildOpsTickerModel(
  * Displays mainline KA operations summary & prioritizes active PLH bulletins in a calm, readable FIDS marquee.
  */
 export function OpsTickerBar() {
-  const game = useGameStore((s) => (!s.activePanel ? s.game : null));
+  const game = usePacedGame(2000, true);
+  const underPanel = useGameStore((s) => Boolean(s.activePanel));
   const showOpsTicker = useGameStore((s) => s.settings?.showOpsTicker ?? true);
   const setActivePanel = useGameStore((s) => s.setActivePanel);
   const openDepotHub = useGameStore((s) => s.openDepotHub);
@@ -266,7 +268,7 @@ export function OpsTickerBar() {
     return buildOpsTickerModel(snap);
   }, [simMinBucket, routeCount, trainStatusKey, plhKey]);
 
-  if (!game || !model || (!showOpsTicker && !model.hasPlh)) return null;
+  if (underPanel || !game || !model || (!showOpsTicker && !model.hasPlh)) return null;
 
   const { hasPlh, items: tickerItems, durationSec } = model;
 

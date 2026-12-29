@@ -14,6 +14,7 @@ import {
 import { getTutorialResearchRequirements } from '../sim/tutorialDialogue';
 import type { GameState } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
+import { usePacedGame } from './usePacedGame';
 import { PriceTag } from './PriceTag';
 import { InfoGuideButton } from './GuidebookPanel';
 import { ResearchComponentThumbnail, ResearchDetailCard } from './ResearchDetailCard';
@@ -124,7 +125,7 @@ function CareerExpansionCards({
 }
 
 export function ResearchPanel() {
-  const game = useGameStore((s) => s.game);
+  const game = usePacedGame();
   const setActivePanel = useGameStore((s) => s.setActivePanel);
   const fulfillResearchComponent = useGameStore((s) => s.fulfillResearchComponent);
   const unlockResearchNode = useGameStore((s) => s.unlockResearchNode);

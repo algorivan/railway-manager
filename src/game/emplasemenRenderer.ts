@@ -39,6 +39,7 @@ import {
   isSegmentReversed,
   samplePolylineWithNormal,
 } from './trackSpline';
+import { getLineEnds, getPolylineForZoom } from './lineDetail';
 import { renderAnimatedRouteArrows } from './routeArrowsRenderer';
 
 export interface ViewBounds {
@@ -1663,6 +1664,8 @@ export function drawDetailedSegmentTrack(
     if (pts.length < 2) return;
   }
 
+  pts = getPolylineForZoom(pts, cameraScale);
+
   const isDdt = isDoubleDoubleTrackSegment(seg);
 
   // Network view (< 85%): subtle slim 1/3-scale ballast bed with readable screen-pixel minimum!
@@ -1670,15 +1673,15 @@ export function drawDetailedSegmentTrack(
   if (!emplasemenOverlayActive) {
     const doubleGaugeW = Math.max(2.1 * invScale, Math.max(0.76, 1.48 * railWorldScale));
     const singleGaugeW = Math.max(1.3 * invScale, Math.max(0.42, 0.96 * railWorldScale));
+    const ballastW = isDdt ? doubleGaugeW * 1.85 : seg.isDoubleTrack ? doubleGaugeW : singleGaugeW;
     const ballastColor = isDarkTheme ? 0x1e293b : 0x475569;
 
     g.moveTo(pts[0].x, pts[0].y);
     for (let i = 1; i < pts.length; i++) g.lineTo(pts[i].x, pts[i].y);
     g.stroke({
       color: ballastColor,
-      width: isDdt ? doubleGaugeW * 1.85 : seg.isDoubleTrack ? doubleGaugeW : singleGaugeW,
-      cap: 'round',
-      join: 'round',
+      width: ballastW,
+      ...getLineEnds(ballastW, cameraScale),
     });
   }
 
@@ -1726,14 +1729,14 @@ export function drawDetailedSegmentTrack(
         const pi = offsetPt(i);
         g.lineTo(pi.x, pi.y);
       }
-      g.stroke({ color: 0x0f172a, width: railBedW, alpha: 0.92, cap: 'butt', join: 'round' });
+      g.stroke({ color: 0x0f172a, width: railBedW, alpha: 0.92, cap: 'butt', join: getLineEnds(railBedW, cameraScale).join });
 
       g.moveTo(p0.x, p0.y);
       for (let i = 1; i < pts.length; i++) {
         const pi = offsetPt(i);
         g.lineTo(pi.x, pi.y);
       }
-      g.stroke({ color: rs.sheen, width: railSheenW, alpha: 0.95, cap: 'butt', join: 'round' });
+      g.stroke({ color: rs.sheen, width: railSheenW, alpha: 0.95, cap: 'butt', join: getLineEnds(railSheenW, cameraScale).join });
     }
   } else if (seg.isDoubleTrack) {
     // TWO clearly separated parallel steel rails (±DOUBLE_TRACK_LANE_OFFSET = ±0.18)
@@ -1765,14 +1768,14 @@ export function drawDetailedSegmentTrack(
         const pi = offsetPt(i);
         g.lineTo(pi.x, pi.y);
       }
-      g.stroke({ color: 0x0f172a, width: railBedW, alpha: 0.92, cap: 'butt', join: 'round' });
+      g.stroke({ color: 0x0f172a, width: railBedW, alpha: 0.92, cap: 'butt', join: getLineEnds(railBedW, cameraScale).join });
 
       g.moveTo(p0.x, p0.y);
       for (let i = 1; i < pts.length; i++) {
         const pi = offsetPt(i);
         g.lineTo(pi.x, pi.y);
       }
-      g.stroke({ color: 0xf8fafc, width: railSheenW, alpha: 0.94, cap: 'butt', join: 'round' });
+      g.stroke({ color: 0xf8fafc, width: railSheenW, alpha: 0.94, cap: 'butt', join: getLineEnds(railSheenW, cameraScale).join });
     }
   } else {
     // SINGLE TRACK: crisp single steel/amber rail (dark edge + amber-steel core at 85%+)
@@ -1782,16 +1785,16 @@ export function drawDetailedSegmentTrack(
     if (emplasemenOverlayActive) {
       g.moveTo(pts[0].x, pts[0].y);
       for (let i = 1; i < pts.length; i++) g.lineTo(pts[i].x, pts[i].y);
-      g.stroke({ color: 0x0f172a, width: singleBedW, alpha: 0.92, cap: 'butt', join: 'round' });
+      g.stroke({ color: 0x0f172a, width: singleBedW, alpha: 0.92, cap: 'butt', join: getLineEnds(singleBedW, cameraScale).join });
     }
     g.moveTo(pts[0].x, pts[0].y);
     for (let i = 1; i < pts.length; i++) g.lineTo(pts[i].x, pts[i].y);
+    const singleRailW = emplasemenOverlayActive ? singleBedW * 0.56 : singleBedW;
     g.stroke({
       color: isDarkTheme ? 0xfbbf24 : 0xd97706,
-      width: emplasemenOverlayActive ? singleBedW * 0.56 : singleBedW,
+      width: singleRailW,
       alpha: 0.95,
-      cap: 'round',
-      join: 'round',
+      ...getLineEnds(singleRailW, cameraScale),
     });
   }
 }
