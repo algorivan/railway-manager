@@ -48,6 +48,7 @@ import {
 } from './stationPlans';
 import {
   addStationSurroundings,
+  createBuildingShade,
   getSurroundingTrees,
   type StationSurroundings,
 } from './stationSurroundings3D';
@@ -58,7 +59,9 @@ import { addSkybridge, getSkybridgeZone } from './skybridge3D';
 import { buildSlabWithOpenings, type Opening } from './slabWithOpenings';
 import { addTrackBranches, addWireBranches, type TrackBranch } from './trackBranches3D';
 import { addRiverOutskirts, getOutskirtsOpenings, planOutskirts } from './riverOutskirts3D';
-import { VALLEY_BOTTOM_Y } from './riverValley3D';
+import { VALLEY_BOTTOM_Y, WATER_Y } from './riverValley3D';
+import { createSoilMaterial } from './groundSoil3D';
+import type { ReflectionPlane } from './planarReflection3D';
 import { planYardThroat, type YardThroatLayout } from './yardThroat3D';
 import { addElevatedDeck, groupTracksByLevel } from './elevatedDeck3D';
 import { addBufferStops, getTerminusSpec, type TerminusSpec } from './stationTerminus';
@@ -67,7 +70,6 @@ import {
   addCoastalJavaSeaWithCaustics,
   addTropicalRainParticles,
   addValleyIrrigationCanal,
-  addWetPlatformPlanarOverlay,
 } from './waterFeatures3D';
 
 /**
@@ -135,12 +137,16 @@ export interface StationScene3DHandle {
   sampleTrackX?: (trackIndex: number, worldZ: number, isDepotSiding?: boolean) => number;
   /** Z of the farthest trains on the +Z side, where the line runs on beyond the usual corridor. */
   trainsToZ?: number;
+  /** Levels that can show a mirror image, where the scene leaves that to its materials. */
+  reflectionPlanes?: readonly ReflectionPlane[];
   /** Height where the ground mist is densest, where a valley lies below the station. */
   mistY?: number;
 }
 
 const CORRIDOR_LEN = 520; // -260m .. +260m
 const GROUND_M = 640;
+/** Top of a platform above its rails. */
+const PLATFORM_TOP_M = 1.02;
 /** Platforms of a terminus run this far past the buffer stops, up to the head building. */
 const TERMINUS_PLATFORM_EXTENSION_M = 4;
 /** Moves houses, towers and trees away from the closed end, towards the open tracks. */
@@ -979,6 +985,34 @@ function addTerminusBoundaryWalls(
   }
 }
 
+/** Bare earth between houses and streets, by region. */
+const SOIL_COLORS: Record<Station['terrain'], string> = {
+  urban: '#a89c8a',
+  coastal: '#b3a58a',
+  highland: '#a08a6e',
+  valley: '#a18f72',
+};
+
+/** Open land of stations without known surroundings, tinted by terrain. */
+function createOpenGroundMaterial(registry: AssetRegistry3D, terrain: Station['terrain']): THREE.MeshStandardMaterial {
+  const fallbackColors = { urban: '#b8c2cc', coastal: '#cbb996', highland: '#628b4f', valley: '#79a14f' };
+  const map = createTropicalGroundGradientTexture(registry, terrain);
+  const pbr = createTropicalGroundPbrMaps(registry, terrain);
+  const material = registry.getStdMaterial(`st:ground-grad-v2:${terrain}`, {
+    ...(map ? { color: '#ffffff', map } : { color: fallbackColors[terrain] }),
+    normalMap: pbr.normalMap,
+    normalScale: new THREE.Vector2(0.95, 0.95),
+    roughnessMap: pbr.ormMap,
+    aoMap: pbr.ormMap,
+    aoMapIntensity: 0.85,
+    roughness: 1.0,
+    metalness: 0.02,
+  });
+  material.userData.__wetSurface = true;
+  material.userData.__baseRoughness = 1.0;
+  return material;
+}
+
 function addSurroundingEnvironment(
   root: THREE.Group,
   registry: AssetRegistry3D,
@@ -998,35 +1032,21 @@ function addSurroundingEnvironment(
   const { headBuilding, groundOpenings = [], groundToZ = GROUND_M / 2 } = site;
   const rand = seededRand(`env:${station.id}`);
 
-  // Ground plane tinted by terrain + procedural FBM/Voronoi Normal + ORM (Roughness + AO)
-  const groundColor =
-    station.terrain === 'urban'
-      ? '#b8c2cc'
-      : station.terrain === 'coastal'
-        ? '#cbb996'
-        : station.terrain === 'highland'
-          ? '#628b4f'
-          : '#79a14f';
-  const groundGradTex = createTropicalGroundGradientTexture(registry, station.terrain);
-  const groundPbr = createTropicalGroundPbrMaps(registry, surroundings ? 'urban' : station.terrain);
-  // Dense real neighbourhoods stand on worn paving instead of open land
-  const groundLook = surroundings
-    ? { color: '#a29c90' }
-    : groundGradTex
-      ? { color: '#ffffff', map: groundGradTex }
-      : { color: groundColor };
-  const groundMat = registry.getStdMaterial(`st:ground-grad-v2:${surroundings ? 'city' : station.terrain}`, {
-    ...groundLook,
-    normalMap: groundPbr.normalMap,
-    normalScale: new THREE.Vector2(0.95, 0.95),
-    roughnessMap: groundPbr.ormMap,
-    aoMap: groundPbr.ormMap,
-    aoMapIntensity: 0.85,
-    roughness: 1.0,
-    metalness: 0.02,
-  });
-  groundMat.userData.__wetSurface = true;
-  groundMat.userData.__baseRoughness = 1.0;
+  const isClear = (x: number, z: number) =>
+    // A larger freight yard takes the ground next to the outer track
+    (x > site.clearBeyondX || x < -10 || (headBuilding !== undefined && z < headBuilding.platformEndZ)) &&
+    !site.pavedAreas.some((area) => Math.abs(x - area.x) < area.width / 2 && Math.abs(z - area.z) < area.depth / 2);
+  const groundMat = surroundings
+    ? createSoilMaterial(registry, `st:ground-soil:${station.id}`, SOIL_COLORS[station.terrain], {
+        grass: station.terrain === 'urban' ? 0.55 : 0.8,
+        contactShade: createBuildingShade(registry, `st:ground-shade:${station.id}`, surroundings, isClear, [
+          -GROUND_M / 2,
+          -GROUND_M / 2,
+          GROUND_M,
+          groundToZ + GROUND_M / 2,
+        ]),
+      })
+    : createOpenGroundMaterial(registry, station.terrain);
 
   // Clip coastal ground cleanly at the port quay edge so submerged seabed & water caustics shine!
   const isCoastal = station.terrain === 'coastal' && !surroundings;
@@ -1050,10 +1070,7 @@ function addSurroundingEnvironment(
     if (headBuilding) addTerminusBoundaryWalls(root, registry, headBuilding.platformEndZ, lastTrackX + 6.5);
     addPlazas(root, registry, site.plazas);
     addStationSurroundings(root, registry, surroundings, {
-      // A larger freight yard takes the ground next to the outer track
-      isClear: (x, z) =>
-        (x > site.clearBeyondX || x < -10 || (headBuilding !== undefined && z < headBuilding.platformEndZ)) &&
-        !site.pavedAreas.some((area) => Math.abs(x - area.x) < area.width / 2 && Math.abs(z - area.z) < area.depth / 2),
+      isClear,
       nightGlowMaterials,
       lampLightMaterials,
     });
@@ -1469,27 +1486,21 @@ export function buildStationScene3D(
     site.squareTrees = plan.square?.trees;
   }
 
-  // 3a. Single-pass shared Wet/Polished Platform Planar Reflection (strictly aligned to platform decks, never over tracks!)
-  // Coastal & valley stations already devote their Reflector pass to Java Sea / Irrigation Canal so every station uses <= 1 Reflector.
-  if (
-    layout.platforms.length > 0 &&
-    options?.enablePlanarReflection &&
-    station.terrain !== 'coastal' &&
-    station.terrain !== 'valley'
-  ) {
-    const wetOverlay = addWetPlatformPlanarOverlay(root, {
-      strips: layout.platforms.slice(0, 2).flatMap((plat) => {
-        const end = platformLengthM / 2 - 2;
-        const width = Math.max(2.4, plat.width - 0.6);
-        const hole = tunnel && tunnelParts ? getTunnelZone(tunnel) : null;
-        const spans = hole ? [[-end, hole[0]], [hole[1], end]] : [[-end, end]];
-        return spans.map(([a, b]) => ({ centerX: plat.x, width, length: b - a, centerZ: (a + b) / 2 }));
-      }),
-      surfaceY: 1.02,
-      enablePlanarReflection: true,
-      basePolishedGloss: 0.0,
+  // 3a. Levels that show a mirror image: every platform deck, the ground with its streets, and the river
+  const reflectionPlanes: ReflectionPlane[] = [{ y: 0.03 }];
+  for (const elevationY of levels.keys()) {
+    const decks = layout.platforms.filter((plat) => (plat.elevationY ?? 0) === elevationY);
+    if (decks.length === 0) continue;
+    const reach = platformLengthM / 2;
+    reflectionPlanes.push({
+      y: elevationY + PLATFORM_TOP_M,
+      area: [
+        Math.min(...decks.map((plat) => plat.x - plat.width / 2)),
+        Math.max(...decks.map((plat) => plat.x + plat.width / 2)),
+        -reach,
+        reach,
+      ],
     });
-    extraDisposables.push(...wetOverlay.disposables);
   }
 
   // 3b. Lively platform accessories (kiosks, 3-bin waste, luggage, planters, vending, PPKA booth, clocks)
@@ -1569,6 +1580,12 @@ export function buildStationScene3D(
     const riverside = planOutskirts(outskirts, surroundings.valley, outerTrackX(1, corridorEndZ));
     site.groundOpenings = [...site.groundOpenings, ...getOutskirtsOpenings(riverside)];
     site.groundToZ = outskirts.groundToZ;
+    const [xs, zs] = [riverside.river.map((point) => point.x), riverside.river.map((point) => point.z)];
+    reflectionPlanes.push({
+      y: WATER_Y,
+      area: [Math.min(...xs) - 20, Math.max(...xs) + 20, Math.min(...zs) - 20, Math.max(...zs) + 20],
+      isWater: true,
+    });
     extraDisposables.push(
       ...addRiverOutskirts(root, registry, outskirts, riverside, {
         models: options?.extraModels ?? new Map(),
@@ -1718,6 +1735,8 @@ export function buildStationScene3D(
       ? terminusCameraPresets(site.headBuilding)
       : (plan?.cameraPresets() ?? coastalCameraPresets),
     bufferStopZ,
+    // The sea and the irrigation canal of open land bring a mirror of their own
+    ...(options?.surroundings ? { reflectionPlanes } : {}),
     ...(outskirts ? { trainsToZ: outskirts.trainsToZ, mistY: VALLEY_BOTTOM_Y } : {}),
     disposeExtras,
   };

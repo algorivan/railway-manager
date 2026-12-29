@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { AssetRegistry3D } from './assetRegistry';
-import { createTropicalGroundPbrMaps } from './proceduralNoise';
+import { createSoilMaps } from './groundSoil3D';
+import { createHeritageWallPbrMaps } from './proceduralNoise';
 import { createTropicalWaterShaderMaterial } from './shaders3D';
 import type { Opening } from './slabWithOpenings';
 import { GeometryBatch, UNIT_M } from './stationSurroundings3D';
@@ -29,7 +30,7 @@ export const TERRACE_RISE_M = 3.2;
 export const FIRST_TERRACE_Y = -13.2;
 export const VALLEY_BOTTOM_Y = -17;
 const BANK_Y = -15.9;
-const WATER_Y = -16.5;
+export const WATER_Y = -16.5;
 const WATER_HALF_M = 7.9;
 const MAX_TERRACES = 3;
 /** Bed from the middle to the foot of the wall: [distance from the middle, height]. */
@@ -131,6 +132,7 @@ export function addRiverValley(
   paint: ValleyPaint
 ): Array<{ dispose: () => void }> {
   const ground = new GeometryBatch();
+  const walls = new GeometryBatch();
   const color = (hex: string) => new THREE.Color(hex);
   const stone = color('#8b857a');
   const paving = [color('#b4aea1'), color('#a8a295')];
@@ -172,7 +174,7 @@ export function addRiverValley(
                       ? blues[index % blues.length]
                       : stone;
           const [p, q, r, u] = side > 0 ? corners : [corners[1], corners[0], corners[3], corners[2]];
-          ground.addQuad(p, q, r, u, shade, [0, 0, length / pieces / 6, rise / 6]);
+          (surface === 'wall' ? walls : ground).addQuad(p, q, r, u, shade, [0, 0, length / pieces / 6, rise / 6]);
         }
       }
       // Side of the terraces where the houses end
@@ -186,22 +188,40 @@ export function addRiverValley(
           const [p, q] = [section[k], section[k + 1]];
           if (q.d - p.d < 0.01) continue;
           const corners = [at(point, p.d, low(p.d)), at(point, q.d, low(q.d)), at(point, q.d, q.y), at(point, p.d, p.y)];
-          ground.addQuad(corners[0], corners[1], corners[2], corners[3], stone);
-          ground.addQuad(corners[1], corners[0], corners[3], corners[2], stone);
+          walls.addQuad(corners[0], corners[1], corners[2], corners[3], stone);
+          walls.addQuad(corners[1], corners[0], corners[3], corners[2], stone);
         }
       }
     }
   }
-  const pbr = createTropicalGroundPbrMaps(registry, 'urban');
+  const soil = createSoilMaps(registry);
   ground.addTo(
     root,
     registry,
     'valley:ground',
     registry.getStdMaterial('valley:ground', {
       vertexColors: true,
-      normalMap: pbr.normalMap,
+      // The soil texture is darker than white, so the tint makes up for it
+      color: new THREE.Color(1.42, 1.42, 1.42),
+      map: soil.map,
+      normalMap: soil.normalMap,
       normalScale: new THREE.Vector2(0.8, 0.8),
-      roughness: 0.95,
+      roughnessMap: soil.ormMap,
+      aoMap: soil.ormMap,
+      roughness: 1,
+    })
+  );
+
+  const plaster = createHeritageWallPbrMaps(registry);
+  walls.addTo(
+    root,
+    registry,
+    'valley:walls',
+    registry.getStdMaterial('valley:walls', {
+      vertexColors: true,
+      normalMap: plaster.normalMap,
+      roughnessMap: plaster.ormMap,
+      roughness: 1,
     })
   );
 
@@ -218,6 +238,7 @@ export function addRiverValley(
     water.addQuad(edge(from, -1), edge(to, -1), edge(to, 1), edge(from, 1), white, [0.6, 0, 0.6, 1]);
   }
   const surface = createTropicalWaterShaderMaterial({ shallowColor: '#7f8a63', deepColor: '#566444', enableCaustics: false });
+  surface.userData.__mirrorWater = true;
   water.addTo(root, registry, 'water:river', surface);
   return [surface];
 }

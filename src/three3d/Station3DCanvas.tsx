@@ -35,6 +35,7 @@ import {
   type Weather3DMode,
 } from './graphicsProfile';
 import { makeWallGlassOpaque } from './interiorParallax';
+import { createPlanarReflection } from './planarReflection3D';
 import {
   collectScene3DRollingStock,
   computeBalaiYasaLiveTrains,
@@ -580,7 +581,18 @@ export default function Station3DCanvas({
         attachScenePbrShaderInjections(stationHandle.root, sharedPbrUniforms, {
           enableFoliageSss: profile.enableFoliageSss,
           enableFresnelRim: profile.enableFresnelRim,
+          enablePlanarReflection: profile.enablePlanarReflection,
         });
+        const planarReflection =
+          profile.enablePlanarReflection && stationHandle.reflectionPlanes
+            ? createPlanarReflection(renderer, sharedPbrUniforms.reflection, stationHandle.reflectionPlanes, {
+                width: initW,
+                height: initH,
+                scale: profile.tier === 'ultra' ? 0.6 : 0.4,
+                everyFrames: profile.tier === 'ultra' ? 1 : 2,
+                mirrorsDryFloors: profile.tier === 'ultra',
+              })
+            : null;
 
         if (profile.tier === 'low') makeWallGlassOpaque(stationHandle.root);
         applyTextureAntialiasing(stationHandle.root, effectiveAnisotropy);
@@ -841,6 +853,7 @@ export default function Station3DCanvas({
           camera.updateProjectionMatrix();
           renderer.setSize(w, h);
           postComposer?.setSize(w, h, profile.pixelRatio);
+          planarReflection?.setSize(w, h);
         };
         resizeObserver = new ResizeObserver(handleResize);
         resizeObserver.observe(container);
@@ -1411,6 +1424,7 @@ export default function Station3DCanvas({
             renderer.shadowMap.needsUpdate = true;
           }
           if (renderer.getContext().isContextLost()) return;
+          planarReflection?.update(scene, camera, controls.target, currentWetness, dtSec);
           if (postComposer) {
             try {
               postComposer.render(scene, camera, {
@@ -1470,6 +1484,7 @@ export default function Station3DCanvas({
             }
           });
           postComposer?.dispose();
+          planarReflection?.dispose();
           envRenderTarget?.dispose();
           skyShader.material.dispose();
         };
