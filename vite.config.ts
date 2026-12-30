@@ -262,9 +262,9 @@ function sepurBootShellPlugin(): Plugin {
           '<button type="button" class="jl-retry">Muat ulang</button>' +
           `</div></div><script>${script}</script>`;
         // GitHub Pages cannot send headers, so the policy is a meta tag. Pixi and the 3D decoders need 'unsafe-eval';
-        // the Google hosts serve the sign-in popup and analytics.
+        // the Google hosts serve the sign-in popup and analytics, and Cloudflare adds its visitor statistics on the live site.
         const csp = [
-          `script-src 'self' 'sha256-${createHash('sha256').update(script).digest('base64')}' 'unsafe-eval' https://apis.google.com https://www.googletagmanager.com`,
+          `script-src 'self' 'sha256-${createHash('sha256').update(script).digest('base64')}' 'unsafe-eval' https://apis.google.com https://www.googletagmanager.com https://static.cloudflareinsights.com`,
           "worker-src 'self' blob:",
           "object-src 'none'",
           "base-uri 'self'",
