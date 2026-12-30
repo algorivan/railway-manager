@@ -190,9 +190,15 @@ export function getTrackToWiden(state: GameState, segmentId: string): TrackSegme
   return (
     routesOn(state, [segmentId])
       .flatMap((r) => r.segmentIds.map((id) => state.segments[id]))
-      .filter((s) => s && !s.isDoubleTrack)
+      .filter((s) => s && !s.isDoubleTrack && s.doubleTrackCost > 0)
       .sort((a, b) => pressure(b) - pressure(a))[0] ?? null
   );
+}
+
+/** Petak yang perlu dilebarkan saat keretanya sudah cukup tetapi masih terlambat */
+export function getRushTrackToWiden(state: GameState): TrackSegment | null {
+  const { segmentId, trips, avgDelayMin } = getRushHour(state);
+  return segmentId && trips >= RUSH_TRIPS_TARGET && avgDelayMin > RUSH_MAX_DELAY_MIN ? getTrackToWiden(state, segmentId) : null;
 }
 
 export function getRushHour(state: GameState): RushHour {

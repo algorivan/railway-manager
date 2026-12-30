@@ -101,6 +101,23 @@ describe('CorridorUnlockDrawer & 100-Mission MissionPsoPanel', () => {
     expect(upgraded.segments[unlockedSingle!.id].isDoubleTrack).toBe(true);
   });
 
+  it('dari kartu misi, laci hanya menawarkan petak yang ditunjuk', () => {
+    const game = { ...createNewGame(TEST_COMPANY), cash: 500_000_000_000 };
+    const track = Object.values(game.segments).find((seg) => seg.unlocked && !seg.isDoubleTrack && seg.doubleTrackCost > 0)!;
+    const render = (overrides: Record<string, unknown>) => {
+      bindStore({ game, selectedSegmentId: track.id, focusTrackId: track.id, ...overrides });
+      return renderToStaticMarkup(<CorridorUnlockDrawer />);
+    };
+    expect(render({})).toContain(track.name);
+    expect(render({})).toContain('Jadikan jalur ganda');
+    expect(render({})).not.toContain('KORIDOR AKTIF');
+    expect(render({ game: { ...game, cash: 0 } })).toContain('Kas kurang');
+    // Memilih jalur lain di peta mengembalikan laci koridor yang lengkap
+    expect(render({ focusTrackId: null })).toContain('KORIDOR AKTIF');
+    const doubled = upgradeSegmentDoubleTrackAction(game, track.id);
+    expect(render({ game: doubled })).toContain('KORIDOR AKTIF');
+  });
+
   it('kartu PSO menulis tenggat, biaya gagal, dan syarat yang belum terpenuhi', () => {
     const game = { ...createNewGame({ ...TEST_COMPANY, gameMode: 'career' }), tutorialStep: 8 as const };
     bindStore({ game });

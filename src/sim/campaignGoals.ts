@@ -69,7 +69,7 @@ import {
   getRushHour,
   hasRelievedTrack,
   getSharedRoute,
-  getTrackToWiden,
+  getRushTrackToWiden,
   SHARE_TRIPS_TARGET,
 } from './trackLoad';
 import {
@@ -1141,7 +1141,7 @@ const GOAL_LIST: readonly CampaignGoalDef[] = [
       const facts = `Kemarin ${segment.name} dilewati ${rush.trips} kereta, rata-rata terlambat ${Math.round(rush.avgDelayMin)} menit.`;
       if (rush.trips < RUSH_TRIPS_TARGET) return `${facts} Tambah satu trainset beserta jadwalnya, lalu lihat hasil besok.`;
       if (rush.avgDelayMin <= RUSH_MAX_DELAY_MIN) return `${facts} Keretanya sudah cukup.`;
-      const widen = getTrackToWiden(s, segment.id);
+      const widen = getRushTrackToWiden(s);
       return widen
         ? `${facts} Keretanya sudah cukup. Jadikan ${widen.name} jalur ganda.`
         : `${facts} Keretanya sudah cukup. Sebar jadwalnya.`;
@@ -1319,6 +1319,20 @@ export function getGoalHint(state: GameState): string | null {
     return 'Solar habis, keretamu berhenti. Isi lagi di menu Depo.';
   }
   return getCampaignGoal(goalId).getHint?.(state) ?? null;
+}
+
+/** Petak yang disebut petunjuk tujuan ini, untuk ditampilkan di peta */
+export function getGoalTrackId(state: GameState): string | null {
+  switch (state.campaign?.goalId) {
+    case 'relieve_track':
+      return state.campaign.markedTrack?.segmentId ?? null;
+    case 'rush_hour':
+      return getRushTrackToWiden(state)?.id ?? null;
+    case 'holiday_rush':
+      return getHoldingTrack(state)?.id ?? null;
+    default:
+      return null;
+  }
 }
 
 /**

@@ -211,7 +211,7 @@ Hasil simulasi dari sembilan stasiun awal [ukur]:
 | Empat trainset tambahan, tanpa membenahi rel | Lulus di enam stasiun; Bandung, Surabaya, dan Malang gagal dengan rata-rata terlambat 9–17 menit |
 | Menuruti petunjuk: satu petak dibenahi, trainset cadangan di relasi baru, lalu satu trainset per hari sampai 20 kereta | Lulus di sembilan stasiun |
 
-**Lama chapter ini 6–9 hari game dari semua stasiun** bila petunjuknya dituruti. [ukur] Pemain yang menggandakan seluruh koridor dan langsung membeli lima trainset butuh sampai 35 hari dari Jember, karena menunggu kas. Karena itu kartu misi sekarang menyebut bahwa satu petak cukup, trainset cadangan bisa dipakai, kapan keretanya sudah cukup, dan petak mana yang perlu dilebarkan.
+**Lama chapter ini 6–9 hari game dari semua stasiun** bila petunjuknya dituruti. [ukur] Pemain yang menggandakan seluruh koridor dan langsung membeli lima trainset butuh sampai 35 hari dari Jember, karena menunggu kas. Karena itu kartu misi sekarang menyebut bahwa satu petak cukup, trainset cadangan bisa dipakai, kapan keretanya sudah cukup, dan petak mana yang perlu dilebarkan. Tombol **Lihat di peta** menyorot petak itu dan langsung menawarkan jalur gandanya; tombol yang sama muncul saat trip Lebaran tertahan rel tunggal.
 
 **Batas terlambatnya 8 menit**, setara ambang tepat waktu di game. Dengan 5 menit, Bandung naik turun di sekitar ambang selama seminggu lebih walaupun relnya terus dilebarkan. [ukur]
 

@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { CAMPAIGN_LAST_CHAPTER, isCampaignFeatureOpen } from './campaign';
 import { playToChapterFour, withTrips } from './campaign.testkit';
-import { CAMPAIGN_CHAPTERS, CAMPAIGN_MISSIONS, getCampaignGoal, markForecastSeen, upgradeCampaign } from './campaignGoals';
+import {
+  CAMPAIGN_CHAPTERS,
+  CAMPAIGN_MISSIONS,
+  getCampaignGoal,
+  getGoalHint,
+  getGoalTrackId,
+  markForecastSeen,
+  upgradeCampaign,
+} from './campaignGoals';
 import { RESCUE_POST_DISCOUNT_PCT, RESCUE_UNIT_PURCHASE_COST, getEligibleRescueDepotStations, getRescueUnitPrice, getDailyTripReputationLimit } from './engine';
 import { estimateCorridorClassDemandPerTrip } from './economy';
 import { getLeanProgress } from './fleetRenewal';
@@ -121,6 +129,26 @@ describe('Chapter 7', () => {
     expect(pressure(picked.id)).toBe(Math.max(...route.segmentIds.map(pressure)));
     for (const id of Object.keys(single.segments)) single.segments[id] = { ...single.segments[id], isDoubleTrack: true };
     expect(getTrackToWiden(single, route.segmentIds[0])).toBeNull();
+  });
+
+  it('tombol peta menunjuk petak yang disebut kartu, dan hanya bila ada yang perlu dilebarkan', () => {
+    const state = busy();
+    const marked = markTrackAction(state, getBottlenecks(state)[0].segmentId);
+    const on = (goalId: 'relieve_track' | 'rush_hour', delayMin: number) => ({
+      ...marked,
+      campaign: { ...marked.campaign!, goalId },
+      segments: Object.fromEntries(Object.entries(marked.segments).map(([id, s]) => [id, { ...s, isDoubleTrack: false }])),
+      routes: Object.fromEntries(
+        Object.entries(marked.routes).map(([id, r]) => [
+          id,
+          { ...r, dailyFinance: r.dailyFinance!.map((d) => ({ ...d, trips: 20, delayMin })) },
+        ])
+      ),
+    });
+    expect(getGoalTrackId(on('relieve_track', 0))).toBe(marked.campaign!.markedTrack!.segmentId);
+    const late = on('rush_hour', 400);
+    expect(getGoalHint(late)).toContain(late.segments[getGoalTrackId(late)!].name);
+    expect(getGoalTrackId(on('rush_hour', 20))).toBeNull();
   });
 
   it('Berbagi Rel hanya menghitung relasi yang dibuka setelah jalurnya ditandai', () => {

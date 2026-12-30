@@ -1689,6 +1689,33 @@
   box-shadow: 0 18px 42px rgba(15, 23, 42, 0.22) !important;
 }
 
+.corridor-unlock-drawer.is-track-focus {
+  top: auto;
+  bottom: var(--tsd-bottom);
+}
+
+.cud-track-focus {
+  display: grid;
+  gap: 8px;
+}
+
+.cud-track-focus .game-btn {
+  min-height: 44px;
+}
+
+.cud-track-focus-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cud-track-focus-head p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
 .corridor-unlock-drawer > section {
   padding: 13px 14px;
   border-bottom: none;

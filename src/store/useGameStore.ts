@@ -8,6 +8,7 @@ import {
   createLegacyCampaign,
   upgradeCampaign,
   dismissFirstTripReportAction,
+  getGoalTrackId,
   getGuideStep,
   markForecastSeen,
   markTrainDetailSeen,
@@ -526,6 +527,8 @@ interface GameStore {
   /** Active station whose waiting-train map bubble popover is currently open */
   stationBubbleStationId: string | null;
   selectedSegmentId: string | null;
+  /** Petak yang ditunjuk kartu misi; hanya berlaku selama petak itu yang terpilih */
+  focusTrackId: string | null;
   /** Active station ID opened in the full-screen 3D Station Diorama viewer */
   station3DId: string | null;
   /** Kontrak MoU yang suratnya sedang dibaca */
@@ -666,6 +669,8 @@ interface GameStore {
   clearRoutePairDraft: () => void;
   /** Membuka laci koridor di peta */
   showCorridorOnMap: (segmentId: string) => void;
+  /** Memilih petak ini sendiri, supaya laci koridornya menawarkan jalur ganda di petak yang sama */
+  showTrackOnMap: (segmentId: string) => void;
   setSelectedSegmentId: (id: string | null) => void;
   setFollowTrainId: (id: string | null) => void;
   setCameraMode: (mode: CameraMode) => void;
@@ -1592,6 +1597,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   selectedStationId: null,
   stationBubbleStationId: null,
   selectedSegmentId: null,
+  focusTrackId: null,
   station3DId: null,
   mouLetterContractId: null,
   campaignSheet: null,
@@ -2648,6 +2654,27 @@ export const useGameStore = create<GameStore>((set, get) => ({
     set({ routeDraftToId: toId, routeDraftFreightContractId: freightContractId ?? null });
   },
   clearRoutePairDraft: () => set({ routeDraftToId: null, routeDraftFreightContractId: null }),
+  showTrackOnMap: (segmentId) => {
+    const { game } = get();
+    const track = game?.segments[segmentId];
+    if (!game || !track) return;
+    const [from, to] = [game.stations[track.fromId], game.stations[track.toId]];
+    sfx.click();
+    set({
+      activePanel: null,
+      selectedTrainId: null,
+      selectedStationId: null,
+      followTrainId: null,
+      selectedSegmentId: segmentId,
+      focusTrackId: segmentId,
+      mapFocusCommand: {
+        lat: (from.lat + to.lat) / 2,
+        lng: (from.lng + to.lng) / 2,
+        scale: 2.6,
+        nonce: Date.now() + Math.random(),
+      },
+    });
+  },
   showCorridorOnMap: (segmentId) => {
     const { game } = get();
     const corridor = game ? getCorridorBundleForSegment(game, segmentId) : null;
@@ -2660,6 +2687,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       selectedStationId: null,
       followTrainId: null,
       selectedSegmentId: corridor.id,
+      focusTrackId: null,
       ...(ends.length > 0
         ? {
             mapFocusCommand: {
@@ -2675,6 +2703,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   setSelectedSegmentId: (id) =>
     set({
       selectedSegmentId: id,
+      focusTrackId: null,
       ...(id ? { selectedTrainId: null, selectedStationId: null, followTrainId: null } : {}),
     }),
   setFollowTrainId: (id) => set({ followTrainId: id }),
@@ -3795,12 +3824,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
     }
     if (goalId === 'find_bottleneck') return get().openTrackList();
     if (goalId === 'holiday_forecast') return get().openHolidayForecast();
-    const corridorId =
-      goalId === 'relieve_track'
-        ? game!.campaign!.markedTrack?.segmentId
-        : isLinkGoal(goalId)
-          ? getLinkPath(game!, goalId)?.corridors[0].id
-          : undefined;
+    const trackId = getGoalTrackId(game!);
+    if (trackId) return get().showTrackOnMap(trackId);
+    const corridorId = isLinkGoal(goalId) ? getLinkPath(game!, goalId)?.corridors[0].id : undefined;
     if (corridorId) return get().showCorridorOnMap(corridorId);
     const turnsOn = guideSpotlightGoal !== goalId;
     set({ guideSpotlightGoal: turnsOn ? goalId : null });

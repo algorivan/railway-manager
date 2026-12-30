@@ -37,6 +37,7 @@ import { PriceTag } from './PriceTag';
 export function CorridorUnlockDrawer() {
   const selectedSegmentId = useGameStore((s) => s.selectedSegmentId);
   const game = useGameStore((s) => (s.selectedSegmentId && !s.activePanel ? s.game : null));
+  const focusTrackId = useGameStore((s) => s.focusTrackId);
   const setSelectedSegmentId = useGameStore((s) => s.setSelectedSegmentId);
   const unlockSegment = useGameStore((s) => s.unlockSegment);
   const openMouLetter = useGameStore((s) => s.openMouLetter);
@@ -166,6 +167,53 @@ export function CorridorUnlockDrawer() {
     }
     return null;
   };
+
+  // Dibuka dari kartu misi: cukup petak itu saja, supaya petanya tetap terlihat di HP
+  if (focusTrackId === clickedSeg.id && nextUpgradeSeg?.id === clickedSeg.id) {
+    const cost = getDoubleTrackUpgradeCost(game, clickedSeg);
+    const canAfford = game.cash >= cost;
+    return (
+      <aside
+        className="train-side-drawer corridor-unlock-drawer is-track-focus"
+        aria-label={`Petak ${clickedSeg.name}`}
+      >
+        <section className="cud-track-focus">
+          <div className="cud-track-focus-head">
+            <div>
+              <strong>{clickedSeg.name}</strong>
+              <p>Rel tunggal, {Math.round(clickedSeg.distanceKm)} km. Dengan jalur ganda, kereta tidak saling menunggu.</p>
+            </div>
+            <button
+              type="button"
+              className="campaign-icon-btn"
+              aria-label="Tutup petak"
+              onClick={() => {
+                sfx.click();
+                setSelectedSegmentId(null);
+              }}
+            >
+              <X size={16} />
+            </button>
+          </div>
+          <button
+            type="button"
+            className="game-btn success"
+            disabled={!canAfford}
+            onClick={() => {
+              upgradeSegmentDoubleTrack(clickedSeg.id);
+              // Kartu misinya muncul lagi dengan langkah berikutnya
+              setSelectedSegmentId(null);
+            }}
+          >
+            {canAfford ? 'Jadikan jalur ganda' : 'Kas kurang'} <PriceTag amount={cost} size="xs" />
+          </button>
+          <button type="button" className="game-btn" onClick={() => setSelectedSegmentId(clickedSeg.id)}>
+            Detail koridor
+          </button>
+        </section>
+      </aside>
+    );
+  }
 
   return (
     <aside

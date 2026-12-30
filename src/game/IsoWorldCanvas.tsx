@@ -2569,6 +2569,7 @@ export function IsoWorldCanvas() {
           worksSig,
         } = cachedStruct;
         const selectedSegId = store.selectedSegmentId;
+        const isTrackFocused = selectedSegId !== null && store.focusTrackId === selectedSegId;
         const electric = curGame.commuter?.showElectric;
         const curOverrideRev = store.trackEditor.mapOverrideRev;
         const mapOverrideChanged = curOverrideRev !== lastMapOverrideRev;
@@ -2634,7 +2635,7 @@ export function IsoWorldCanvas() {
         );
         const isEmplasemenDetail = isEmplasemenOverlayActive;
         const emplasemenToggled = isEmplasemenDetail !== prevEmplasemenActive;
-        const trackDirtyKey = `${worksSig}_${zoomBucket}_${isEmplasemenDetail ? 1 : 0}_${cullTracksToView ? 1 : 0}_${trackPanBucketX}_${trackPanBucketY}_${currentTheme}_${isStrategic ? 1 : 0}_${unlockedSegCount}_${unlockedSegHash}_${doubleTrackHash}_${electrifiedHash}_${routeSig}_${selectedSegId ?? ''}_${curOverrideRev}`;
+        const trackDirtyKey = `${worksSig}_${zoomBucket}_${isEmplasemenDetail ? 1 : 0}_${cullTracksToView ? 1 : 0}_${trackPanBucketX}_${trackPanBucketY}_${currentTheme}_${isStrategic ? 1 : 0}_${unlockedSegCount}_${unlockedSegHash}_${doubleTrackHash}_${electrifiedHash}_${routeSig}_${selectedSegId ?? ''}_${isTrackFocused ? 1 : 0}_${curOverrideRev}`;
 
         if (trackDirtyKey !== lastTrackDirtyKey && (allowHeavyRebuild || emplasemenToggled)) {
           lastTrackDirtyKey = trackDirtyKey;
@@ -2824,10 +2825,10 @@ export function IsoWorldCanvas() {
           // Highlight the currently clicked / selected inter-city corridor bundle (compact & non-bloating!)
           if (selectedSegId && curGame.segments[selectedSegId]) {
             const bundle = getCorridorBundleForSegment(curGame, selectedSegId);
-            const hlIds = bundle ? bundle.segmentIds : [selectedSegId];
+            const hlIds = bundle && !isTrackFocused ? bundle.segmentIds : [selectedSegId];
             const isLockedBundle = bundle ? !bundle.unlocked : !curGame.segments[selectedSegId].unlocked;
-            const glowColor = isLockedBundle ? 0xec7d00 : 0x005a9c;
-            const coreColor = isLockedBundle ? 0xfff7ed : 0xdbeafe;
+            const glowColor = isLockedBundle || isTrackFocused ? 0xec7d00 : 0x005a9c;
+            const coreColor = isLockedBundle || isTrackFocused ? 0xfff7ed : 0xdbeafe;
 
             for (const sid of hlIds) {
               const seg = curGame.segments[sid];
@@ -2838,8 +2839,8 @@ export function IsoWorldCanvas() {
               for (let i = 1; i < pts.length; i++) tracksLayer.lineTo(pts[i].x, pts[i].y);
               tracksLayer.stroke({
                 color: glowColor,
-                width: isEmplasemenDetail ? Math.max(0.08, 2.2 * invScale) : Math.max(3.2 * invScale, 4.2 * railWorldScale),
-                alpha: isEmplasemenDetail ? 0.65 : 0.44,
+                width: isEmplasemenDetail ? Math.max(0.08, 2.2 * invScale) : Math.max(3.2 * invScale, 4.2 * railWorldScale) * (isTrackFocused ? 2 : 1),
+                alpha: isEmplasemenDetail || isTrackFocused ? 0.65 : 0.44,
                 cap: 'round',
                 join: 'round',
               });
