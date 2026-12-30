@@ -7,7 +7,7 @@ interface CostMixCardProps {
 
 /** Porsi biaya harian: energi, TAC, kru, servis, dan prasarana. */
 export function CostMixCard({ analysis }: CostMixCardProps) {
-  const totalCostDenom = Math.max(1, analysis.estDailyCost);
+  const totalCostDenom = Math.max(1, analysis.estDailyCost - analysis.estDailyLevyCost);
   const netFuelPct = Math.round((analysis.estDailyFuelCost / totalCostDenom) * 100);
   const netElecPct = Math.round((analysis.estDailyElectricityCost / totalCostDenom) * 100);
   const netTacPct = Math.round((analysis.estDailyTacCost / totalCostDenom) * 100);
@@ -73,6 +73,12 @@ export function CostMixCard({ analysis }: CostMixCardProps) {
           </div>
         </div>
       </div>
+      {analysis.estDailyLevyCost > 0 && (
+        <div className="mono u-fs-9-2 u-c-muted u-fw-700">
+          Pungutan negara atas laba, dipotong saat tutup hari:{' '}
+          <PriceTag amount={analysis.estDailyLevyCost} total size="xs" /> · hr
+        </div>
+      )}
       {analysis.infraUpkeep.govSubsidySavings > 0 && (
         <div className="mono u-fs-9-2 u-c-emerald u-fw-700">
           Subsidi Upkeep MoU Pemerintah hemat{' '}

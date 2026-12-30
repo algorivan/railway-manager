@@ -244,6 +244,8 @@ Untuk mencegah pemain sekadar menumpuk 15 rangkaian di koridor tergemuk (`GMR–
 - **Corridor Market Share Saturation (Soft Cap):** Penambahan frekuensi trip di koridor yang sama mengikuti kurva logaritmik (*diminishing marginal demand* setelah melampaui 100% potensi penumpang harian koridor), sehingga rute ke-2/ke-3 di kota baru selalu lebih menguntungkan daripada membanjiri 1 rute saja.
 
 ### 5.5 PNBP Konsesi Progresif & Kredit Darurat (*Progressive Levy + Safety Valve*)
+> **Status di game (Des 2026):** pungutan sudah aktif dengan lapisan yang lebih longgar daripada tabel di bawah: 0% sampai Rp 3 M laba per hari, 10% sampai Rp 8 M, 22% sampai Rp 20 M, 38% sampai Rp 50 M, 55% di atasnya (`computeDailyConcessionLevy`).
+
 1. **PNBP Konsesi & Dividen Negara Progresif (Anti-Snowball Tanpa Memicu Kebangkrutan):**
    Dihitung **hanya dari Laba Bersih Harian Positif** (`DailyNetProfit > 0`, **Rp 0** jika rugi atau saat masa perintis Hari 1–7):
 

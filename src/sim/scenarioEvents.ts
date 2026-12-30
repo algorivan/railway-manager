@@ -261,8 +261,8 @@ export const DYNAMIC_SCENARIOS: DynamicScenarioDef[] = [
     choiceEffects: [
       {
         outcomeSceneId: 'SC18_A',
-        effectHint: '+Rp 3,5 M bersih · +4 Rep',
-        cashDelta: 3.5 * M,
+        effectHint: '+Rp 1,75 M bersih · +4 Rep',
+        cashDelta: 1.75 * M,
         reputationDelta: 4,
       },
       {
@@ -353,8 +353,8 @@ export const DYNAMIC_SCENARIOS: DynamicScenarioDef[] = [
     choiceEffects: [
       {
         outcomeSceneId: 'SC22_A',
-        effectHint: '+Rp 6 M · -1.500 L Solar · +2 Rep',
-        cashDelta: 6 * M,
+        effectHint: '+Rp 3 M · -1.500 L Solar · +2 Rep',
+        cashDelta: 3 * M,
         fuelDeltaLiters: -1_500,
         reputationDelta: 2,
       },
@@ -399,8 +399,8 @@ export const DYNAMIC_SCENARIOS: DynamicScenarioDef[] = [
     choiceEffects: [
       {
         outcomeSceneId: 'SC24_A',
-        effectHint: '+Rp 2 M · Buka + Relasi',
-        cashDelta: 2 * M,
+        effectHint: '+Rp 1 M · Buka + Relasi',
+        cashDelta: 1 * M,
         openPanel: 'routes',
         routeTab: 'new',
       },
@@ -421,14 +421,14 @@ export const DYNAMIC_SCENARIOS: DynamicScenarioDef[] = [
     choiceEffects: [
       {
         outcomeSceneId: 'SC25_A',
-        effectHint: '+Rp 3,5 M · Buka Keuangan',
-        cashDelta: 3.5 * M,
+        effectHint: '+Rp 1,75 M · Buka Keuangan',
+        cashDelta: 1.75 * M,
         openPanel: 'staff',
       },
       {
         outcomeSceneId: 'SC25_B',
-        effectHint: '+Rp 1,5 M · +3 Rep',
-        cashDelta: 1.5 * M,
+        effectHint: '+Rp 750 jt · +3 Rep',
+        cashDelta: 0.75 * M,
         reputationDelta: 3,
       },
     ],
@@ -497,8 +497,8 @@ export const DYNAMIC_SCENARIOS: DynamicScenarioDef[] = [
     choiceEffects: [
       {
         outcomeSceneId: 'SC28_A',
-        effectHint: '+Rp 3 M · +4 Rep',
-        cashDelta: 3 * M,
+        effectHint: '+Rp 1,5 M · +4 Rep',
+        cashDelta: 1.5 * M,
         reputationDelta: 4,
       },
       {
@@ -735,15 +735,15 @@ export const DYNAMIC_SCENARIOS: DynamicScenarioDef[] = [
     choiceEffects: [
       {
         outcomeSceneId: 'SC38_A',
-        effectHint: '+Rp 12 M · -2.500 L Solar · +3 Rep',
-        cashDelta: 12 * M,
+        effectHint: '+Rp 6 M · -2.500 L Solar · +3 Rep',
+        cashDelta: 6 * M,
         fuelDeltaLiters: -2_500,
         reputationDelta: 3,
       },
       {
         outcomeSceneId: 'SC38_B',
-        effectHint: '+Rp 6 M · +6 Rep',
-        cashDelta: 6 * M,
+        effectHint: '+Rp 3 M · +6 Rep',
+        cashDelta: 3 * M,
         reputationDelta: 6,
       },
     ],
@@ -759,14 +759,14 @@ export const DYNAMIC_SCENARIOS: DynamicScenarioDef[] = [
     choiceEffects: [
       {
         outcomeSceneId: 'SC39_A',
-        effectHint: '+Rp 8 M · +3 Rep',
-        cashDelta: 8 * M,
+        effectHint: '+Rp 4 M · +3 Rep',
+        cashDelta: 4 * M,
         reputationDelta: 3,
       },
       {
         outcomeSceneId: 'SC39_B',
-        effectHint: '+Rp 4 M · +5 Rep',
-        cashDelta: 4 * M,
+        effectHint: '+Rp 2 M · +5 Rep',
+        cashDelta: 2 * M,
         reputationDelta: 5,
       },
     ],
@@ -835,8 +835,8 @@ export const DYNAMIC_SCENARIOS: DynamicScenarioDef[] = [
       },
       {
         outcomeSceneId: 'SC42_B',
-        effectHint: '+Rp 4 M · +4 Rep',
-        cashDelta: 4 * M,
+        effectHint: '+Rp 2 M · +4 Rep',
+        cashDelta: 2 * M,
         reputationDelta: 4,
       },
     ],

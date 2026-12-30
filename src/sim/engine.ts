@@ -9,6 +9,14 @@ import {
 export { diagnoseTrainDelay, recordDelayCause } from './delayDiagnostics';
 import { getCorridorDemandWeight } from './demandHistory';
 import {
+  applyLocoWear,
+  getTrainLocoWear,
+  pickWorseLocoWear,
+  quoteFullLocoService,
+  storeLocoInInventory,
+  takeLocoFromInventory,
+} from './locoWear';
+import {
   DEFAULT_DINING_PRESET_ID,
   DINING_MENU_BY_ID,
   DINING_VENDOR_BY_ID,
@@ -68,6 +76,9 @@ export {
 import {
   FINANCIAL_CYCLE_DAYS,
   calculateFrequencyMultiplier,
+  computeDailyConcessionLevy,
+  OVERCROWDING_COMPLAINT_THRESHOLD,
+  OVERCROWDING_REP_PENALTY,
   calculateOvercrowdingPenalty,
   calculateTrackAccessCharge,
   computeConsistMetrics,
@@ -346,6 +357,7 @@ import type {
   CompanyProfile,
   CustomLivery,
   DepotInventory,
+  LocoWear,
   FinancialPolicySettings,
   FloatingMapEvent,
   FreightCommodityId,
@@ -8872,7 +8884,7 @@ export function tickSimulation(
       (finance.todayGovSubsidyRevenue ?? 0);
     const commuterCrew = prevState.commuter?.lines.reduce((sum, line) => sum + line.last.crew, 0) ?? 0;
     const closingStaff = commuterCrew ? dailyPayroll + commuterCrew : (finance.todayStaffCost > 0 ? finance.todayStaffCost : dailyPayroll);
-    const closingCost =
+    const closingOperatingCost =
       finance.todayFuelSpend +
       (finance.todayElectricityCost ?? 0) +
       closingStaff +
@@ -8883,6 +8895,8 @@ export function tickSimulation(
       (finance.todayCabinOpexCost ?? 0) +
       Math.round(totalDebtInterest / Math.max(1, daysPassed)) +
       (finance.todayCompensationCost ?? 0);
+    const closingLevy = computeDailyConcessionLevy(closingRevenue - closingOperatingCost);
+    const closingCost = closingOperatingCost + closingLevy;
     const closingNet = closingRevenue - closingCost;
     const closingBopo =
       closingRevenue > 0
@@ -8891,7 +8905,7 @@ export function tickSimulation(
           ? 100
           : 0;
 
-    cash = cashAfterFixed - totalDebtOutflow + bankRes.bailoutInjectedRp;
+    cash = cashAfterFixed - totalDebtOutflow + bankRes.bailoutInjectedRp - closingLevy;
 
     finance.dailyHistory.push({
       day: lastDailySettlementDay,
@@ -8907,6 +8921,7 @@ export function tickSimulation(
       maintCost: Math.round(finance.todayMaintenanceCost + (finance.todayCabinOpexCost ?? 0)),
       infraUpkeepCost: Math.round(dailyInfraUpkeep),
       loanCost: Math.round(totalDebtInterest / Math.max(1, daysPassed)),
+      levyCost: closingLevy,
       bopoPct: closingBopo,
       otpPercent: Math.round(otpPercent),
     });
@@ -9083,7 +9098,7 @@ export function tickSimulation(
       newsLog,
       nextSimSec,
       `Tutup Buku Hari ke-${currentDay - 1}`,
-      `Gaji kru dibayarkan Rp ${(totalPayroll / 1_000_000).toFixed(1)} jt. Moral kru ${staff.morale}% • Reputasi ${(reputation / 20).toFixed(1)} bintang.`,
+      `Gaji kru dibayarkan Rp ${(totalPayroll / 1_000_000).toFixed(1)} jt. ${closingLevy > 0 ? `Pungutan negara Rp ${(closingLevy / 1_000_000).toFixed(1)} jt. ` : ''}Moral kru ${staff.morale}% • Reputasi ${(reputation / 20).toFixed(1)} bintang.`,
       understaffed ? 'warn' : 'info'
     );
   }
@@ -11782,8 +11797,8 @@ export function tickSimulation(
         route.lastLoadFactorPct = Math.round(boarding.loadFactorRatio * 100);
 
         // Overcrowding (>100% LF) affects station dwell time & passenger comfort/reputation — NOT fake per-stop OTP drain!
-        if (boarding.overcrowdingPenalty > 0.08) {
-          applyRepDelta(-0.35, `Kabin ${train.name} terlalu sesak (overcrowding)`, 'fare');
+        if (boarding.overcrowdingPenalty > OVERCROWDING_COMPLAINT_THRESHOLD) {
+          applyRepDelta(-OVERCROWDING_REP_PENALTY, `Kabin ${train.name} terlalu sesak (overcrowding)`, 'fare');
         }
         // Fare-gouging reputation penalty if operator sets tariffs aggressively above fair benchmark
         if (boarding.fareGougingPenalty > 0 && train.currentSegmentIndex === 0) {
@@ -14943,6 +14958,7 @@ export function getDepotInventory(state: GameState): DepotInventory {
   return {
     locomotives: { ...(state.depotInventory?.locomotives ?? {}) },
     carriages: { ...(state.depotInventory?.carriages ?? {}) },
+    ...(state.depotInventory?.locoWear ? { locoWear: { ...state.depotInventory.locoWear } } : {}),
   };
 }
 
@@ -14974,9 +14990,12 @@ export function getTrainsetBuildCostBreakdown(
   usedInventoryLoco: boolean;
   usedInventoryLocos: number;
   usedInventoryCarriages: number;
+  /** Wear of the most worn locomotive taken from the depot (null = all fresh) */
+  locoWear: LocoWear | null;
   remainingInventory: DepotInventory;
 } {
   const inv = getDepotInventory(state);
+  let locoWear: LocoWear | null = null;
   const loco = LOCO_CATALOG[locoSpecId];
   const locoPrice = loco?.purchasePrice ?? 0;
 
@@ -14986,8 +15005,7 @@ export function getTrainsetBuildCostBreakdown(
   let grossCost = locoPrice;
 
   if ((inv.locomotives[locoSpecId] ?? 0) > 0) {
-    inv.locomotives[locoSpecId] -= 1;
-    if (inv.locomotives[locoSpecId] <= 0) delete inv.locomotives[locoSpecId];
+    locoWear = takeLocoFromInventory(inv, locoSpecId);
     usedInventoryLoco = true;
     usedInventoryLocos += 1;
   } else {
@@ -14998,8 +15016,7 @@ export function getTrainsetBuildCostBreakdown(
     const secPrice = LOCO_CATALOG[secondaryLocoSpecId].purchasePrice;
     grossCost += secPrice;
     if ((inv.locomotives[secondaryLocoSpecId] ?? 0) > 0) {
-      inv.locomotives[secondaryLocoSpecId] -= 1;
-      if (inv.locomotives[secondaryLocoSpecId] <= 0) delete inv.locomotives[secondaryLocoSpecId];
+      locoWear = pickWorseLocoWear(locoWear, takeLocoFromInventory(inv, secondaryLocoSpecId));
       usedInventoryLoco = true;
       usedInventoryLocos += 1;
     } else {
@@ -15027,6 +15044,7 @@ export function getTrainsetBuildCostBreakdown(
     usedInventoryLoco,
     usedInventoryLocos,
     usedInventoryCarriages,
+    locoWear,
     remainingInventory: inv,
   };
 }
@@ -15044,8 +15062,11 @@ export function getBatchTrainsetBuildCostBreakdown(
   savedFromInventory: number;
   usedInventoryLocos: number;
   usedInventoryCarriages: number;
+  /** Locomotive wear of each built unit, in build order */
+  locoWearByUnit: Array<LocoWear | null>;
   remainingInventory: DepotInventory;
 } {
+  const locoWearByUnit: Array<LocoWear | null> = [];
   const safeQty = Math.max(1, Math.min(20, Math.floor(quantity || 1)));
   let curInv: DepotInventory = getDepotInventory(state);
   let grossCost = 0;
@@ -15064,6 +15085,7 @@ export function getBatchTrainsetBuildCostBreakdown(
     cashCost += step.cashCost;
     usedInventoryLocos += step.usedInventoryLocos;
     usedInventoryCarriages += step.usedInventoryCarriages;
+    locoWearByUnit.push(step.locoWear);
     curInv = step.remainingInventory;
   }
 
@@ -15074,6 +15096,7 @@ export function getBatchTrainsetBuildCostBreakdown(
     savedFromInventory: grossCost - cashCost,
     usedInventoryLocos,
     usedInventoryCarriages,
+    locoWearByUnit,
     remainingInventory: curInv,
   };
 }
@@ -15247,7 +15270,7 @@ export function buyTrainsetAction(
       carriageSpecIds: [...payload.carriageSpecIds],
       carriageConfigs: unitCarriageConfigs,
       homeDepotId,
-      condition: 100,
+      ...applyLocoWear(costInfo.locoWearByUnit[u] ?? null, state.simTimeSec),
       status: 'parked',
       routeId: null,
       direction: 1,
@@ -15261,7 +15284,6 @@ export function buyTrainsetAction(
       tripsCompleted: 0,
       // Delivered from Balai Yasa with ferry reserve (0 L for electric 1500V DC KRL EMU!)
       fuelLiters: isElectricEmuLoco(payload.locoSpecId) ? 0 : secondaryLocoId ? 240 : 120,
-      maintenance: createInitialTrainMaintenance(state.simTimeSec),
       ...(chosenById ? { assembledAtBalaiYasaId: chosenById } : {}),
       stablingLocation: 'depot',
       stablingDepotStationId: isKrlAssembly ? homeDepotId : null,
@@ -17336,6 +17358,8 @@ export function getTrainsetEditCostBreakdown(
   newPurchaseCount: number;
   usedFromDepotCount: number;
   returnedToDepotCount: number;
+  /** Wear of the locomotive that will pull the edited train (null = fresh) */
+  nextLocoWear: LocoWear | null;
   remainingInventory: DepotInventory;
 } {
   const ts = state.trainsets[trainsetId];
@@ -17346,11 +17370,13 @@ export function getTrainsetEditCostBreakdown(
       newPurchaseCount: 0,
       usedFromDepotCount: 0,
       returnedToDepotCount: 0,
+      nextLocoWear: null,
       remainingInventory: baseInv,
     };
   }
 
-  const poolLocos: Record<string, number> = { ...baseInv.locomotives };
+  const ownLocoWear = getTrainLocoWear(ts, state.simTimeSec);
+  let nextLocoWear: LocoWear | null = null;
   const poolCarriages: Record<string, number> = { ...baseInv.carriages };
   const ownLocos: Record<string, number> = { [ts.locoSpecId]: 1 };
   const ownCarriages: Record<string, number> = {};
@@ -17365,8 +17391,9 @@ export function getTrainsetEditCostBreakdown(
   // Allocate target locomotive
   if ((ownLocos[nextLocoSpecId] ?? 0) > 0) {
     ownLocos[nextLocoSpecId] -= 1;
-  } else if ((poolLocos[nextLocoSpecId] ?? 0) > 0) {
-    poolLocos[nextLocoSpecId] -= 1;
+    nextLocoWear = ownLocoWear;
+  } else if ((baseInv.locomotives[nextLocoSpecId] ?? 0) > 0) {
+    nextLocoWear = takeLocoFromInventory(baseInv, nextLocoSpecId);
     usedFromDepotCount += 1;
   } else {
     cashCost += LOCO_CATALOG[nextLocoSpecId]?.purchasePrice ?? 0;
@@ -17390,7 +17417,7 @@ export function getTrainsetEditCostBreakdown(
   let returnedToDepotCount = 0;
   for (const [lid, qty] of Object.entries(ownLocos)) {
     if (qty > 0) {
-      poolLocos[lid] = (poolLocos[lid] ?? 0) + qty;
+      storeLocoInInventory(baseInv, lid, ownLocoWear);
       returnedToDepotCount += qty;
     }
   }
@@ -17401,9 +17428,6 @@ export function getTrainsetEditCostBreakdown(
     }
   }
 
-  for (const key of Object.keys(poolLocos)) {
-    if (poolLocos[key] <= 0) delete poolLocos[key];
-  }
   for (const key of Object.keys(poolCarriages)) {
     if (poolCarriages[key] <= 0) delete poolCarriages[key];
   }
@@ -17413,8 +17437,9 @@ export function getTrainsetEditCostBreakdown(
     newPurchaseCount,
     usedFromDepotCount,
     returnedToDepotCount,
+    nextLocoWear,
     remainingInventory: {
-      locomotives: poolLocos,
+      ...baseInv,
       carriages: poolCarriages,
     },
   };
@@ -17522,12 +17547,7 @@ export function updateTrainsetAction(
         customLiveryId: nextCustomLiveryId,
         locoSpecId: nextLocoSpecId,
         ...(nextLocoSpecId !== ts.locoSpecId
-          ? {
-              condition: 100,
-              activeDutyHours: 0,
-              wearAlertLevel: 'none' as const,
-              maintenance: createInitialTrainMaintenance(state.simTimeSec),
-            }
+          ? applyLocoWear(costInfo.nextLocoWear, state.simTimeSec)
           : {}),
         carriageSpecIds: nextCarriages,
         ...(nextCarriageConfigs ? { carriageConfigs: nextCarriageConfigs } : {}),
@@ -17946,9 +17966,8 @@ export function swapTrainsetLocoFromInventoryAction(
     return state;
   }
 
-  inv.locomotives[newLocoSpecId] -= 1;
-  if (inv.locomotives[newLocoSpecId] <= 0) delete inv.locomotives[newLocoSpecId];
-  inv.locomotives[ts.locoSpecId] = (inv.locomotives[ts.locoSpecId] ?? 0) + 1;
+  const newLocoWear = takeLocoFromInventory(inv, newLocoSpecId);
+  storeLocoInInventory(inv, ts.locoSpecId, getTrainLocoWear(ts, state.simTimeSec));
 
   const oldCode = LOCO_CATALOG[ts.locoSpecId]?.code ?? ts.locoSpecId;
   const clampedFuel = Math.min(getTrainOnboardFuelL(ts), newLoco.fuelTankCapacityL);
@@ -17962,10 +17981,7 @@ export function swapTrainsetLocoFromInventoryAction(
         ...ts,
         locoSpecId: newLocoSpecId,
         fuelLiters: clampedFuel,
-        condition: 100,
-        activeDutyHours: 0,
-        wearAlertLevel: 'none',
-        maintenance: createInitialTrainMaintenance(state.simTimeSec),
+        ...applyLocoWear(newLocoWear, state.simTimeSec),
       },
     },
     newsLog: addNews(
@@ -17984,9 +18000,10 @@ export function disbandTrainsetToInventoryAction(state: GameState, trainsetId: s
   if (!ts) return state;
 
   const inv = getDepotInventory(state);
-  inv.locomotives[ts.locoSpecId] = (inv.locomotives[ts.locoSpecId] ?? 0) + 1;
+  const locoWear = getTrainLocoWear(ts, state.simTimeSec);
+  storeLocoInInventory(inv, ts.locoSpecId, locoWear);
   if (ts.secondaryLocoSpecId) {
-    inv.locomotives[ts.secondaryLocoSpecId] = (inv.locomotives[ts.secondaryLocoSpecId] ?? 0) + 1;
+    storeLocoInInventory(inv, ts.secondaryLocoSpecId, locoWear);
   }
   for (const cid of ts.carriageSpecIds) {
     inv.carriages[cid] = (inv.carriages[cid] ?? 0) + 1;
@@ -18906,8 +18923,9 @@ export function setSalaryAndTrainingAction(
 ): GameState {
   const clampedSalary = Math.max(0.75, Math.min(1.35, Number(salaryMultiplier.toFixed(2))));
   const clampedTraining = Math.max(1, Math.min(5, Math.round(trainingLevel)));
-  const moraleBoost =
-    clampedSalary > state.staff.salaryMultiplier ? 3 : clampedSalary < state.staff.salaryMultiplier ? -4 : 0;
+  // Morale follows the size of the raise or cut, so many small raises are worth one big raise
+  const salaryChange = clampedSalary - state.staff.salaryMultiplier;
+  const moraleBoost = salaryChange * (salaryChange > 0 ? 30 : 40);
 
   return {
     ...state,
@@ -18915,14 +18933,22 @@ export function setSalaryAndTrainingAction(
       ...state.staff,
       salaryMultiplier: clampedSalary,
       trainingLevel: clampedTraining,
-      morale: Math.max(20, Math.min(100, state.staff.morale + moraleBoost)),
+      morale: Math.max(20, Math.min(100, Number((state.staff.morale + moraleBoost).toFixed(1)))),
     },
   };
 }
 
+/** Contracts signed before this limit existed stay active; only new signatures are blocked */
+export const MAX_ACTIVE_PSO_CONTRACTS = 2;
+
+export function hasFreePsoContractSlot(state: Pick<GameState, 'psoContracts'>): boolean {
+  const active = Object.values(state.psoContracts).filter((c) => c.active && !c.completed).length;
+  return active < MAX_ACTIVE_PSO_CONTRACTS;
+}
+
 export function acceptPsoContractAction(state: GameState, contractId: string): GameState {
   const c = state.psoContracts[contractId];
-  if (!c || c.active || c.completed) return state;
+  if (!c || c.active || c.completed || !hasFreePsoContractSlot(state)) return state;
   const grant = c.upfrontGrant ?? 0;
   return {
     ...state,
@@ -18999,8 +19025,8 @@ export function completeTutorialInspectAction(state: GameState): GameState {
     newsLog: addNews(
       state.newsLog,
       state.simTimeSec,
-      'Inspeksi Lulus! Insentif +Rp 10 M & Kontrak +Rp 25 M Dibuka',
-      'Bonus operasi perdana Rp 10 M masuk kas! Buka Misi → Kontrak untuk mencairkan Suntikan Modal Ekspansi Rp 25 M guna membangun hingga 8 rangkaian!',
+      'Inspeksi Lulus! Insentif +Rp 3 M & Kontrak Ekspansi Dibuka',
+      'Bonus operasi perdana Rp 3 M masuk kas! Buka Misi → Kontrak untuk mengambil Kontrak Ekspansi: Rp 3 M di muka dan Rp 12 M saat target perjalanan selesai.',
       'good'
     ),
   };
@@ -19336,6 +19362,11 @@ export function applySpeedRestrictionAction(
 // SANDBOX / CHEAT ACTIONS (CASH, TIME SKIP, FUEL, REPAIR, UNLOCK NETWORK)
 // ============================================================================
 
+/** Cheats belong to Sandbox. Saves without a mode are Career, as in the save slots. */
+export function areCheatsAllowed(state: Pick<GameState, 'company'>): boolean {
+  return state.company.gameMode === 'sandbox';
+}
+
 export function cheatAddCashAction(state: GameState, amountRp: number): GameState {
   const safeAmt = Math.round(amountRp);
   if (!Number.isFinite(safeAmt) || safeAmt <= 0) return state;
@@ -19537,6 +19568,8 @@ export interface NetworkFinancialAnalysis {
   estDailyMaintCost: number;
   estDailyInfraUpkeepCost: number;
   estDailyLoanInterestCost: number;
+  /** Progressive concession levy on the projected daily profit, included in estDailyCost */
+  estDailyLevyCost: number;
   estDailyCost: number;
   estDailyProfit: number;
   estDailyMarginPct: number;
@@ -19855,7 +19888,7 @@ function computeNetworkFinancialAnalysisUncached(state: GameState): NetworkFinan
       : dailyPayroll;
   const estDailyMaintCost = reports.reduce((s, r) => s + r.estDailyMaintCost, 0);
   const estDailyInfraUpkeepCost = infraUpkeep.total;
-  const estDailyCost =
+  const estDailyOperatingCost =
     estDailyFuelCost +
     estDailyElectricityCost +
     estDailyTacCost +
@@ -19863,6 +19896,8 @@ function computeNetworkFinancialAnalysisUncached(state: GameState): NetworkFinan
     estDailyMaintCost +
     estDailyInfraUpkeepCost +
     estDailyLoanInterestCost;
+  const estDailyLevyCost = computeDailyConcessionLevy(estDailyRevenue - estDailyOperatingCost);
+  const estDailyCost = estDailyOperatingCost + estDailyLevyCost;
   const estDailyProfit = estDailyRevenue - estDailyCost;
   const estDailyMarginPct =
     estDailyRevenue > 0
@@ -19914,6 +19949,7 @@ function computeNetworkFinancialAnalysisUncached(state: GameState): NetworkFinan
     estDailyMaintCost,
     estDailyInfraUpkeepCost,
     estDailyLoanInterestCost,
+    estDailyLevyCost,
     estDailyCost,
     estDailyProfit,
     estDailyMarginPct,
@@ -20552,11 +20588,42 @@ export function deployLocoToStationDepotAction(
 
   const inv = getDepotInventory(state);
   const fromInv = (inv.locomotives[locoSpecId] ?? 0) > 0;
-  const cost = fromInv ? 0 : spec.purchasePrice;
+  const wear = fromInv ? takeLocoFromInventory(inv, locoSpecId) : null;
+  // Station spares are always ready to run, so a used unit is serviced (and paid for) first
+  const service = wear ? quoteFullLocoService({ locoSpecId, ...wear }, state.simTimeSec) : null;
+  const cost = fromInv ? (service?.costRp ?? 0) : spec.purchasePrice;
   if (state.cash < cost) return state;
 
-  if (fromInv) {
-    inv.locomotives[locoSpecId] = Math.max(0, inv.locomotives[locoSpecId] - 1);
+  if (service) {
+    const { durationSec } = service;
+    return {
+      ...state,
+      cash: state.cash - cost,
+      finance: {
+        ...state.finance,
+        todayMaintenanceCost: state.finance.todayMaintenanceCost + cost,
+      },
+      depotInventory: inv,
+      locoRepairQueue: [
+        ...(state.locoRepairQueue ?? []),
+        {
+          id: `REP_${locoSpecId}_${targetStationId}_${Math.floor(state.simTimeSec)}_${state.locoRepairQueue?.length ?? 0}`,
+          locoSpecId,
+          stationId: targetStationId,
+          startedAtSimSec: state.simTimeSec,
+          remainingSimSec: durationSec,
+          totalSimSec: durationSec,
+          serviceKind: service.kind,
+        },
+      ],
+      newsLog: addNews(
+        state.newsLog,
+        state.simTimeSec,
+        `Lokomotif ${spec.code} Diservis di Depo ${st.name}`,
+        `Unit bekas dari gudang menjalani ${service.shortLabel} (Rp ${(cost / 1_000_000).toFixed(0)} jt, ${Math.round(durationSec / 3600)} jam) sebelum siaga.`,
+        'info'
+      ),
+    };
   }
   const nextStationDepots: Record<string, Record<string, number>> = {
     ...(state.stationLocoDepots ?? {}),
@@ -20625,10 +20692,10 @@ export function swapTrainsetLocoAtTerminusAction(
     },
   };
 
-  const oldEval = evaluateTrainMaintenance(train, state.simTimeSec);
-  const oldServiceKind = oldEval.recommendedKind ?? oldEval.periodic.kind;
-  const oldSpec = getMaintenanceTierSpec(oldServiceKind, oldLocoSpecId);
-  const repairDurationSec = Math.max(6 * 3600, oldSpec.durationSec);
+  // The old locomotive leaves the queue as good as new, so its accumulated wear is paid for here
+  const service = quoteFullLocoService(train, state.simTimeSec);
+  if (state.cash < service.costRp) return state;
+  const repairDurationSec = service.durationSec;
   const repairJob: LocoRepairJob = {
     id: `REP_${oldLocoSpecId}_${candidateStationId}_${Math.floor(state.simTimeSec)}`,
     locoSpecId: oldLocoSpecId,
@@ -20636,7 +20703,7 @@ export function swapTrainsetLocoAtTerminusAction(
     startedAtSimSec: state.simTimeSec,
     remainingSimSec: repairDurationSec,
     totalSimSec: repairDurationSec,
-    serviceKind: oldServiceKind,
+    serviceKind: service.kind,
   };
 
   const nextTrain: Trainset = {
@@ -20653,6 +20720,11 @@ export function swapTrainsetLocoAtTerminusAction(
   const repairHoursLabel = Math.round(repairDurationSec / 3600);
   return {
     ...state,
+    cash: state.cash - service.costRp,
+    finance: {
+      ...state.finance,
+      todayMaintenanceCost: state.finance.todayMaintenanceCost + service.costRp,
+    },
     trainsets: { ...state.trainsets, [trainsetId]: nextTrain },
     stationLocoDepots: nextStationDepots,
     locoRepairQueue: [...(state.locoRepairQueue ?? []), repairJob],
@@ -20660,7 +20732,7 @@ export function swapTrainsetLocoAtTerminusAction(
       state.newsLog,
       state.simTimeSec,
       `Ganti Lokomotif di ${stName}: ${train.name}`,
-      `${LOCO_CATALOG[newLocoSpecId].code} cadangan terpasang (siklus perawatan segar). ${LOCO_CATALOG[oldLocoSpecId]?.code ?? oldLocoSpecId} lama masuk perawatan ${oldSpec.shortLabel} (${repairHoursLabel} jam).`,
+      `${LOCO_CATALOG[newLocoSpecId].code} cadangan terpasang (siklus perawatan segar). ${LOCO_CATALOG[oldLocoSpecId]?.code ?? oldLocoSpecId} lama masuk perawatan ${service.shortLabel} (${repairHoursLabel} jam, Rp ${(service.costRp / 1_000_000).toFixed(0)} jt).`,
       'good'
     ),
   };
@@ -20697,7 +20769,7 @@ export function dispatchFloodLocoAction(state: GameState, trainsetId: string): G
     signalBlockedSegId: undefined,
   };
   const inv = getDepotInventory(state);
-  inv.locomotives[train.locoSpecId] = (inv.locomotives[train.locoSpecId] ?? 0) + 1;
+  storeLocoInInventory(inv, train.locoSpecId, getTrainLocoWear(train, state.simTimeSec));
 
   return {
     ...state,

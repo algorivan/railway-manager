@@ -57,23 +57,23 @@ tw-link, .enchantment-link { color: #184a8c; font-weight: 800; text-decoration: 
 </div>
 <div class="dlg-bubble dlg-hendra">
 <div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior</span></div>
-"Posko angkutan Lebaran siaga 24 jam. Kita bisa buka KA Tambahan untuk meraup pemasukan besar (+Rp 12 M), atau fokus menjaga ketepatan waktu penuh (+6 Rep)!"
+"Posko angkutan Lebaran siaga 24 jam. Kita bisa buka KA Tambahan untuk meraup pemasukan besar (+Rp 6 M), atau fokus menjaga ketepatan waktu penuh (+6 Rep)!"
 </div>
 </div>
 
-* [[Jalankan KA Tambahan Mudik (+Rp 12 M, -2.500 L solar, +3 Rep)->SC38_A]]
-* [[Fokus Posko Mudik Zero-Delay (+Rp 6 M & +6 Rep)->SC38_B]]
+* [[Jalankan KA Tambahan Mudik (+Rp 6 M, -2.500 L solar, +3 Rep)->SC38_A]]
+* [[Fokus Posko Mudik Zero-Delay (+Rp 3 M & +6 Rep)->SC38_B]]
 
 
 :: SC38_A [outcome rania] {"position":"580,100","size":"130,90"}
 ## Hasil #38A · Panen Penumpang Mudik!
-<div class="dialogue-stack"><div class="dlg-bubble dlg-rania"><div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>"KA Tambahan Mudik habis terjual dalam hitungan menit! Pemasukan ekstra +Rp 12 Miliar masuk kas!"</div></div>
+<div class="dialogue-stack"><div class="dlg-bubble dlg-rania"><div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>"KA Tambahan Mudik habis terjual dalam hitungan menit! Pemasukan ekstra +Rp 6 Miliar masuk kas!"</div></div>
 * [[Kembali ke Katalog->Hub_Events_Endgame]]
 
 
 :: SC38_B [outcome wibowo] {"position":"740,100","size":"130,90"}
 ## Hasil #38B · Rekor Posko Mudik Terbaik!
-<div class="dialogue-stack"><div class="dlg-bubble dlg-wibowo"><div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>"Masyarakat memuji ketepatan waktu mudik tahun ini! Reputasi meroket +6 dan bonus operasional +Rp 6 Miliar!"</div></div>
+<div class="dialogue-stack"><div class="dlg-bubble dlg-wibowo"><div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>"Masyarakat memuji ketepatan waktu mudik tahun ini! Reputasi meroket +6 dan bonus operasional +Rp 3 Miliar!"</div></div>
 * [[Kembali ke Katalog->Hub_Events_Endgame]]
 
 
@@ -91,19 +91,19 @@ tw-link, .enchantment-link { color: #184a8c; font-weight: 800; text-decoration: 
 </div>
 </div>
 
-* [[Luncurkan paket wisata kereta Eksekutif (+Rp 8 M, +3 Rep)->SC39_A]]
-* [[Tambahkan promo keluarga Ekonomi (+Rp 4 M, +5 Rep)->SC39_B]]
+* [[Luncurkan paket wisata kereta Eksekutif (+Rp 4 M, +3 Rep)->SC39_A]]
+* [[Tambahkan promo keluarga Ekonomi (+Rp 2 M, +5 Rep)->SC39_B]]
 
 
 :: SC39_A [outcome rania] {"position":"580,280","size":"130,90"}
 ## Hasil #39A · Paket Wisata Laris Manis
-<div class="dialogue-stack"><div class="dlg-bubble dlg-rania"><div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>"Kereta wisata penuh sepanjang pekan liburan! Tambahan laba bersih +Rp 8 Miliar!"</div></div>
+<div class="dialogue-stack"><div class="dlg-bubble dlg-rania"><div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>"Kereta wisata penuh sepanjang pekan liburan! Tambahan laba bersih +Rp 4 Miliar!"</div></div>
 * [[Kembali ke Katalog->Hub_Events_Endgame]]
 
 
 :: SC39_B [outcome rania] {"position":"740,280","size":"130,90"}
 ## Hasil #39B · Favorit Keluarga Indonesia
-<div class="dialogue-stack"><div class="dlg-bubble dlg-rania"><div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>"Keluarga dari berbagai kota berbondong-bondong naik kereta kita! Reputasi naik +5 dan kas +Rp 4 M!"</div></div>
+<div class="dialogue-stack"><div class="dlg-bubble dlg-rania"><div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>"Keluarga dari berbagai kota berbondong-bondong naik kereta kita! Reputasi naik +5 dan kas +Rp 2 M!"</div></div>
 * [[Kembali ke Katalog->Hub_Events_Endgame]]
 
 
@@ -182,7 +182,7 @@ tw-link, .enchantment-link { color: #184a8c; font-weight: 800; text-decoration: 
 </div>
 
 * [[Gelar Open House Balai Yasa & Parade Livery (-Rp 1 M, +7 Rep)->SC42_A]]
-* [[Buka gerai merchandise & tiket koleksi (+Rp 4 M, +4 Rep)->SC42_B]]
+* [[Buka gerai merchandise & tiket koleksi (+Rp 2 M, +4 Rep)->SC42_B]]
 
 
 :: SC42_A [outcome hendra] {"position":"580,820","size":"130,90"}
@@ -193,7 +193,7 @@ tw-link, .enchantment-link { color: #184a8c; font-weight: 800; text-decoration: 
 
 :: SC42_B [outcome rania] {"position":"740,820","size":"130,90"}
 ## Hasil #42B · Koleksi Ludes Terjual!
-<div class="dialogue-stack"><div class="dlg-bubble dlg-rania"><div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>"Merchandise dan tiket edisi spesial habis diburu kolektor! +Rp 4 Miliar dan +4 Reputasi!"</div></div>
+<div class="dialogue-stack"><div class="dlg-bubble dlg-rania"><div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>"Merchandise dan tiket edisi spesial habis diburu kolektor! +Rp 2 Miliar dan +4 Reputasi!"</div></div>
 * [[Kembali ke Katalog->Hub_Events_Endgame]]
 
 

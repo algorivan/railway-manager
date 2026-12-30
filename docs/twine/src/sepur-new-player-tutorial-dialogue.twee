@@ -416,7 +416,7 @@ tw-link:hover, .enchantment-link:hover { color: #d9381e; border-bottom-color: #d
 </div>
 <div class="dlg-bubble dlg-rania">
 <div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>
-"Mengetuk kereta memberi hadiah inspeksi <strong>+Rp 10 Miliar &amp; +4 Reputasi</strong>. Anda juga bisa mengetuk nama stasiun untuk melihat <strong>Papan Keberangkatan (FIDS)</strong>."
+"Mengetuk kereta memberi hadiah inspeksi <strong>+Rp 3 Miliar &amp; +4 Reputasi</strong>. Anda juga bisa mengetuk nama stasiun untuk melihat <strong>Papan Keberangkatan (FIDS)</strong>."
 </div>
 </div>
 
@@ -446,21 +446,21 @@ tw-link:hover, .enchantment-link:hover { color: #d9381e; border-bottom-color: #d
 (set: $tutStep to "8/10")\
 (set: $cashM to $cashM + 10)\
 (set: $rep to $rep + 4)\
-## Act 6A · Misi Karir & Kontrak Ekspansi (+Rp 25 M)
+## Act 6A · Misi Karir & Kontrak Ekspansi (+Rp 3 M di muka)
 
 <div class="dialogue-stack">
 <div class="dlg-bubble dlg-wibowo">
 <div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian · Ekspresi: Antusias</span></div>
-"Inspeksi sukses! Bonus <strong>+Rp 10 Miliar</strong> &amp; <strong>+4 Reputasi</strong> masuk kas. Kini buka menu <strong>Misi → Kontrak &amp; Modal</strong>."
+"Inspeksi sukses! Bonus <strong>+Rp 3 Miliar</strong> &amp; <strong>+4 Reputasi</strong> masuk kas. Kini buka menu <strong>Misi → Kontrak &amp; Modal</strong>."
 </div>
 <div class="dlg-bubble dlg-wibowo">
 <div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>
-"Terima <strong>Kontrak Ekspansi Armada Perdana</strong> untuk langsung mencairkan suntikan modal di muka <strong>+Rp 25 Miliar</strong> guna membangun armada kedua!"
+"Terima <strong>Kontrak Ekspansi Armada Perdana</strong> untuk mencairkan modal di muka <strong>+Rp 3 Miliar</strong>. Sisanya <strong>Rp 12 Miliar</strong> cair saat target perjalanan tuntas!"
 </div>
 </div>
 
 <div class="choice-list">
-* [["Siap! Buka menu Misi untuk terima kontrak +Rp 25 M."->Act6_02_Rakit_Kontrak]]
+* [["Siap! Buka menu Misi untuk terima kontrak (+Rp 3 M di muka)."->Act6_02_Rakit_Kontrak]]
 * [["Masih bingung. Apa bedanya Milestone Karir vs Kontrak PSO?"->Act6_DeepDive_Misi]]
 </div>
 
@@ -489,7 +489,7 @@ tw-link:hover, .enchantment-link:hover { color: #d9381e; border-bottom-color: #d
 <div class="dialogue-stack">
 <div class="dlg-bubble dlg-hendra">
 <div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior · Ekspresi: Teliti</span></div>
-"Modal Rp 25 miliar sudah cair. Jika sarana kontrak masih terkunci, buka <strong>R&amp;D</strong> dan lengkapi komponen CC203 / Eksekutif Gen 1 / Kereta Makan M1. Periksa biaya dan RP sebelum membuka tiap node."
+"Modal awal Rp 3 miliar sudah cair. Jika sarana kontrak masih terkunci, buka <strong>R&amp;D</strong> dan lengkapi komponen CC203 / Eksekutif Gen 1 / Kereta Makan M1. Periksa biaya dan RP sebelum membuka tiap node."
 </div>
 <div class="dlg-bubble dlg-hendra">
 <div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior</span></div>

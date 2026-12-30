@@ -52,6 +52,7 @@ import {
   cancelDiningVendorAction,
   cancelPendingTransitionAction,
   changeTrainJourneyAction,
+  areCheatsAllowed,
   cheatAddCashAction,
   cheatAdvanceTimeAction,
   cheatRefillAllFuelAction,
@@ -1230,8 +1231,14 @@ export function migrateLoadedSave(saved: GameState): GameState {
     if (!saved.psoContracts[psoDef.id]) {
       saved.psoContracts[psoDef.id] = { ...psoDef };
     } else {
-      if (saved.psoContracts[psoDef.id].upfrontGrant === undefined) {
-        saved.psoContracts[psoDef.id].upfrontGrant = psoDef.upfrontGrant;
+      const savedPso = saved.psoContracts[psoDef.id];
+      if (savedPso.upfrontGrant === undefined) {
+        savedPso.upfrontGrant = psoDef.upfrontGrant;
+      }
+      // Unsigned contracts follow the current terms; signed ones keep the terms they were signed under
+      if (!savedPso.active && !savedPso.completed) {
+        savedPso.upfrontGrant = psoDef.upfrontGrant;
+        savedPso.completionBonus = psoDef.completionBonus;
       }
       if (!saved.psoContracts[psoDef.id].consistOrder && psoDef.consistOrder) {
         saved.psoContracts[psoDef.id].consistOrder = psoDef.consistOrder;
@@ -2447,7 +2454,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       persistIfNeeded(next, true);
       set({ selectedTrainId: id, selectedStationId: null, selectedSegmentId: null, game: next });
       get().pushToast({
-        title: 'Inspeksi Kereta Selesai! (+Rp 10 M)',
+        title: 'Inspeksi Kereta Selesai! (+Rp 3 M)',
         message: 'Reputasi +4. Lanjut ke tahap Kontrak PSO.',
         tone: 'success',
       });
@@ -3966,7 +3973,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
   triggerScenario: (scenarioId) => {
     const { game } = get();
-    if (!game) return;
+    if (!game || !areCheatsAllowed(game)) return;
     const next = triggerScenarioAction(game, scenarioId);
     if (next !== game) {
       sfx.milestone();
@@ -4043,7 +4050,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
   cheatAddCash: (amountRp) => {
     const { game } = get();
-    if (!game) return;
+    if (!game || !areCheatsAllowed(game)) return;
     const next = cheatAddCashAction(game, amountRp);
     if (next !== game) {
       sfx.coin();
@@ -4058,7 +4065,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
   cheatAdvanceTime: (minutes) => {
     const { game } = get();
-    if (!game) return;
+    if (!game || !areCheatsAllowed(game)) return;
     get().flashActionLoading(`Mempercepat simulasi +${minutes} menit...`, 420);
     const next = cheatAdvanceTimeAction(game, minutes, Date.now());
     sfx.milestone();
@@ -4072,7 +4079,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
   cheatRefillAllFuel: () => {
     const { game } = get();
-    if (!game) return;
+    if (!game || !areCheatsAllowed(game)) return;
     const next = cheatRefillAllFuelAction(game);
     sfx.fuelPump();
     persistIfNeeded(next, true);
@@ -4081,7 +4088,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
   cheatRepairAllTrains: () => {
     const { game } = get();
-    if (!game) return;
+    if (!game || !areCheatsAllowed(game)) return;
     const next = cheatRepairAllTrainsAction(game);
     sfx.repair();
     persistIfNeeded(next, true);
@@ -4320,7 +4327,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
   cheatUnlockAllNetwork: () => {
     const { game } = get();
-    if (!game) return;
+    if (!game || !areCheatsAllowed(game)) return;
     get().flashActionLoading('Membuka seluruh jaringan rel Pulau Jawa...', 450);
     const next = cheatUnlockAllNetworkAction(game);
     sfx.milestone();

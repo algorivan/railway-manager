@@ -1,3 +1,5 @@
+import { quoteFullLocoService } from '../../sim/locoWear';
+import { PriceTag } from '../PriceTag';
 import { Play, RotateCcw, ShieldAlert } from 'lucide-react';
 import { evaluateTrainMaintenance } from '../../sim/engine';
 import { LOCO_CATALOG } from '../../sim/javaData';
@@ -52,6 +54,8 @@ export function TrainControlHub({ game, train }: TrainControlHubProps) {
     ([, qty]) => qty > 0,
   );
   const readySpareLocoId = spareAtTerminus?.[0] ?? spareAtCurrent?.[0] ?? null;
+
+  const swapServiceCostRp = quoteFullLocoService(train, game.simTimeSec).costRp;
 
   const showPosition =
     Boolean(controlSt) &&
@@ -158,9 +162,11 @@ export function TrainControlHub({ game, train }: TrainControlHubProps) {
             <button
               type="button"
               className="game-btn success u-fs-9-5 u-p-4-9"
+              disabled={game.cash < swapServiceCostRp}
               onClick={() => swapTrainsetLocoAtTerminus(train.id, readySpareLocoId)}
             >
-              2. Ganti {LOCO_CATALOG[readySpareLocoId]?.code ?? readySpareLocoId}
+              2. Ganti {LOCO_CATALOG[readySpareLocoId]?.code ?? readySpareLocoId} · servis{' '}
+              <PriceTag amount={swapServiceCostRp} tone="price" size="xs" />
             </button>
           )}
         </div>

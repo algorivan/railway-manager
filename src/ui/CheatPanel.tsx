@@ -11,7 +11,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { formatSimClock, getTempoMultiplier } from '../sim/engine';
+import { areCheatsAllowed, formatSimClock, getTempoMultiplier } from '../sim/engine';
 import { DYNAMIC_SCENARIOS } from '../sim/scenarioEvents';
 import { useGameStore } from '../store/useGameStore';
 import { SearchableSelect } from './SearchableSelect';
@@ -40,7 +40,7 @@ const TIME_SKIP_OPTIONS: Array<{ min: number; label: string }> = [
 const CASH_PRESETS = [10_000_000_000, 50_000_000_000, 250_000_000_000, 1_000_000_000_000];
 
 /**
- * Sandbox / Cheat Utility Modal:
+ * Time speed control, plus the Sandbox cheats. Career only shows the speed control.
  * - Live simulation time multiplier (Pause 0x .. 120x fast-forward)
  * - Instant time skip (+15m .. +24h)
  * - Add cash balance (strictly excludes daily revenue ledger in Staff/Finance panel!)
@@ -63,6 +63,7 @@ export function CheatPanel() {
 
   if (!game) return null;
 
+  const cheatsAllowed = areCheatsAllowed(game);
   const clock = formatSimClock(game.simTimeSec);
   const baseTempo = getTempoMultiplier(game.company.tempoMode);
   const effectiveTempo = baseTempo * timeSpeedMultiplier;
@@ -81,7 +82,7 @@ export function CheatPanel() {
         <div className="panel-header">
           <div className="panel-title">
             <Zap size={16} />
-            <span>Menu Cheat & Percepat Waktu</span>
+            <span>{cheatsAllowed ? 'Menu Cheat & Percepat Waktu' : 'Kecepatan Waktu'}</span>
           </div>
           <button type="button" className="panel-close" onClick={() => setActivePanel(null)}>
             <X size={15} />
@@ -140,6 +141,8 @@ export function CheatPanel() {
             </div>
           </div>
 
+          {cheatsAllowed && (
+            <>
           {/* 2. Instant Time Skip */}
           <div className="game-card">
             <div className="u-fs-11-5 u-fw-800 u-c-ink">
@@ -257,6 +260,8 @@ export function CheatPanel() {
               </button>
             </div>
           </div>
+            </>
+          )}
         </div>
       </div>
     </div>

@@ -995,6 +995,7 @@ export interface DailyFinanceSnapshot {
   maintCost: number;
   infraUpkeepCost?: number;
   loanCost?: number;
+  levyCost?: number;
   bopoPct?: number;
   otpPercent: number;
 }
@@ -1243,6 +1244,18 @@ export interface DepotInventory {
   locomotives: Record<string, number>;
   /** Idle carriages stored in the depot yard (carriageSpecId -> quantity) */
   carriages: Record<string, number>;
+  /**
+   * Wear of the used locomotives among `locomotives` (locoSpecId -> one record per used unit).
+   * Units without a record are factory fresh.
+   */
+  locoWear?: Record<string, LocoWear[]>;
+}
+
+/** Wear that stays with a locomotive while it is stored in the depot */
+export interface LocoWear {
+  condition: number;
+  activeDutyHours: number;
+  maintenance: TrainMaintenanceState;
 }
 
 export interface TemporarySpeedRestriction {
