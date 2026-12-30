@@ -1617,7 +1617,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (cloudAuthUnsubscribe) return;
     cloudAuthUnsubscribe = subscribeCloudAuth((user) => {
       const prevUid = get().cloudUser?.uid ?? null;
-      setTelemetryUser(user?.uid ?? null, user?.email);
+      setTelemetryUser(user?.uid ?? null);
       set({
         cloudUser: user,
         cloudAuthReady: true,

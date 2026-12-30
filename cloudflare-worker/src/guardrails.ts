@@ -147,7 +147,8 @@ export function sanitizeHistory(raw: unknown): HistoryTurn[] {
     const obj = item as Record<string, unknown>;
     if ((obj.role === 'user' || obj.role === 'assistant') && typeof obj.content === 'string') {
       const content = sanitizeText(obj.content).slice(0, 500);
-      if (content) turns.push({ role: obj.role, content });
+      const injected = PROMPT_INJECTION_PATTERNS.some((re) => re.test(content));
+      if (content && !injected) turns.push({ role: obj.role, content });
     }
   }
   return turns;

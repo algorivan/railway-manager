@@ -1,4 +1,6 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import type { IncomingMessage } from 'node:http';
 import { resolve } from 'node:path';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
@@ -11,6 +13,17 @@ const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 
 const basePath = process.env.VITE_BASE_PATH || '/';
 const isNativeBuild =
   process.env.VITE_TARGET === 'android' || process.env.VITE_TARGET === 'desktop';
+
+/** Other websites open in the developer's browser must not reach the dev-only endpoints below. */
+function isForeignRequest(req: IncomingMessage): boolean {
+  const { origin, host } = req.headers;
+  if (!origin) return false;
+  try {
+    return new URL(origin).host !== host;
+  } catch {
+    return true;
+  }
+}
 
 /**
  * Local dev-only server proxy for POST /api/ai-advisor.
@@ -28,6 +41,11 @@ function sepurAiDevProxyPlugin(mode: string): Plugin {
       server.middlewares.use('/api/ai-advisor', (req, res, next) => {
         if (req.method !== 'POST') {
           next();
+          return;
+        }
+        if (isForeignRequest(req)) {
+          res.statusCode = 403;
+          res.end();
           return;
         }
 
@@ -166,6 +184,11 @@ function sepurMapEditorDevPlugin(): Plugin {
           next();
           return;
         }
+        if (isForeignRequest(req)) {
+          res.statusCode = 403;
+          res.end();
+          return;
+        }
         const chunks: Buffer[] = [];
         let totalBytes = 0;
         req.on('data', (chunk: Buffer) => {
@@ -225,7 +248,7 @@ function sepurBootShellPlugin(): Plugin {
     name: 'sepur-boot-shell',
     transformIndexHtml: {
       order: 'post',
-      handler(html) {
+      handler(html, ctx) {
         const css = read('journey.css')
           .replace(/\/\*[\s\S]*?\*\//g, '')
           .replace(/\s*\n\s*/g, '');
@@ -236,12 +259,24 @@ function sepurBootShellPlugin(): Plugin {
           '<div class="jl-name">Indonesia Railway Manager</div>' +
           '<div class="jl-label" role="status">Menyiapkan permainan</div>' +
           '<div class="jl-slow">Butuh waktu lebih lama dari biasanya</div>' +
-          '<button type="button" class="jl-retry" onclick="location.reload()">Muat ulang</button>' +
+          '<button type="button" class="jl-retry">Muat ulang</button>' +
           `</div></div><script>${script}</script>`;
+        // GitHub Pages cannot send headers, so the policy is a meta tag. Pixi and the 3D decoders need 'unsafe-eval';
+        // the Google hosts serve the sign-in popup and analytics.
+        const csp = [
+          `script-src 'self' 'sha256-${createHash('sha256').update(script).digest('base64')}' 'unsafe-eval' https://apis.google.com https://www.googletagmanager.com`,
+          "worker-src 'self' blob:",
+          "object-src 'none'",
+          "base-uri 'self'",
+          "form-action 'self'",
+        ].join('; ');
+        const cspMeta =
+          ctx.server || isNativeBuild ? '' : `<meta http-equiv="Content-Security-Policy" content="${csp}" />`;
         // The app's stylesheet would hold back the first paint, so it follows the shell
         const appCss = html.match(/[ \t]*<link rel="stylesheet"[^>]*href="[^"]*\/assets\/[^>]*>\n?/g) ?? [];
         return appCss
           .reduce((out, link) => out.replace(link, () => ''), html)
+          .replace('<meta charset="UTF-8" />', (tag) => `${tag}${cspMeta}`)
           .replace('</head>', () => `<style>${css}</style></head>`)
           .replace('<!--boot-shell-->', () => `${shell}${appCss.join('').trim()}`);
       },
@@ -385,7 +420,8 @@ export default defineConfig(({ mode }) => ({
   },
   clearScreen: false,
   server: {
-    host: true,
+    // Phones on the same network: pnpm dev --host
+    host: 'localhost',
     port: 5173,
     strictPort: true,
   },

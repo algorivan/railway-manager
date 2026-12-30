@@ -16,6 +16,16 @@
     shell.dataset.theme = 'dusk';
   }
 
+  /* Handlers are attached here because the Content-Security-Policy blocks inline attributes */
+  shell.querySelector('.jl-retry').addEventListener('click', function () {
+    location.reload();
+  });
+  var fonts = document.querySelector('link[data-late-font]');
+  if (fonts) {
+    if (fonts.sheet) fonts.media = 'all';
+    else fonts.addEventListener('load', function () { fonts.media = 'all'; });
+  }
+
   /* A script that cannot be downloaded would otherwise leave the player waiting forever */
   window.addEventListener(
     'error',

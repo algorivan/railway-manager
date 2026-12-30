@@ -7,11 +7,15 @@ const bootScript = readFileSync('src/boot/bootInline.js', 'utf-8');
 /** Runs the inline script from index.html the way a browser would */
 function runBootTheme(hour: number, saved: string | null) {
   const classes = new Set<string>();
-  const shell = { dataset: {} as { theme?: string }, classList: { add: (c: string) => classes.add(c) } };
+  const shell = {
+    dataset: {} as { theme?: string },
+    classList: { add: (c: string) => classes.add(c) },
+    querySelector: () => ({ addEventListener: () => undefined }),
+  };
   vi.useFakeTimers();
   vi.setSystemTime(new Date(2026, 0, 5, hour, 30));
   new Function('document', 'localStorage', 'window', bootScript)(
-    { getElementById: () => shell },
+    { getElementById: () => shell, querySelector: () => null },
     { getItem: () => saved },
     { addEventListener: () => undefined }
   );

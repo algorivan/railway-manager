@@ -7,27 +7,25 @@ import {
   type AdvisorPreference,
 } from './guardrails';
 import { SEPUR_AI_HANDBOOK } from './handbook';
+import { isAllowedOrigin, isUnderRateLimits, readBodyText, type RateLimiter } from './requestGuard';
 
 export interface Env {
   DEEPSEEK_API_KEY: string;
   DEEPSEEK_MODEL?: string;
+  /** Extra origins besides the game's own, comma separated */
   ALLOWED_ORIGINS?: string;
+  PLAYER_RATE_LIMITER?: RateLimiter;
+  TOTAL_RATE_LIMITER?: RateLimiter;
 }
 
 const DEEPSEEK_API_URL = 'https://api.deepseek.com/v1/chat/completions';
 
 function buildCorsHeaders(request: Request, env: Env): Record<string, string> {
-  const reqOrigin = request.headers.get('Origin') || '*';
-  const allowList = (env.ALLOWED_ORIGINS || '')
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
-
-  const allowOrigin =
-    allowList.length === 0 ? '*' : allowList.includes(reqOrigin) ? reqOrigin : allowList[0];
-
+  const origin = request.headers.get('Origin');
   return {
-    'Access-Control-Allow-Origin': allowOrigin,
+    ...(origin && isAllowedOrigin(origin, env.ALLOWED_ORIGINS)
+      ? { 'Access-Control-Allow-Origin': origin }
+      : {}),
     'Access-Control-Allow-Methods': 'POST, GET, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     'Access-Control-Max-Age': '86400',
@@ -82,6 +80,16 @@ export default {
       return jsonResponse({ ok: false, error: 'Method Not Allowed' }, 405, cors);
     }
 
+    // Only the game may call this. A script can fake the header, so rate limits follow below.
+    if (!isAllowedOrigin(request.headers.get('Origin'), env.ALLOWED_ORIGINS)) {
+      return jsonResponse({ ok: false, error: 'Origin tidak diizinkan.' }, 403, cors);
+    }
+
+    const bodyText = await readBodyText(request);
+    if (bodyText === null) {
+      return jsonResponse({ ok: false, error: 'Permintaan terlalu besar.' }, 413, cors);
+    }
+
     let body: {
       advisorPreference?: AdvisorPreference;
       message?: unknown;
@@ -90,7 +98,7 @@ export default {
     } = {};
 
     try {
-      body = (await request.json()) as typeof body;
+      body = (JSON.parse(bodyText) ?? {}) as typeof body;
     } catch {
       return jsonResponse({ ok: false, error: 'Body JSON tidak valid.' }, 400, cors);
     }
@@ -118,8 +126,22 @@ export default {
       );
     }
 
-    // Layer 2: Per-IP Cooldown & Daily Quota
+    // Layer 2: Limits per minute shared by all Worker instances in a location, then the cooldown and daily quota,
+    // which each instance only counts for itself
     const actorKey = resolveActorKey(request);
+    if (!(await isUnderRateLimits(actorKey, env.PLAYER_RATE_LIMITER, env.TOTAL_RATE_LIMITER))) {
+      return jsonResponse(
+        {
+          ok: false,
+          status: 'refused_off_topic',
+          advisor: inputCheck.advisorHint,
+          reply: 'Asisten sedang ramai. Coba lagi sekitar satu menit lagi ya.',
+          actions: [],
+        },
+        429,
+        cors
+      );
+    }
     const quota = checkAndConsumeWorkerRateLimit(actorKey);
     if (!quota.allowed) {
       return jsonResponse(

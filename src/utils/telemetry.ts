@@ -132,11 +132,12 @@ export function captureAppError(error: unknown, context?: string): void {
   });
 }
 
-export function setTelemetryUser(uid: string | null, email?: string | null): void {
+/** Only the account id: crash reports must not carry the player's email address. */
+export function setTelemetryUser(uid: string | null): void {
   if (!sentryEnabled) return;
   try {
     if (uid) {
-      Sentry.setUser({ id: uid, email: email ?? undefined });
+      Sentry.setUser({ id: uid });
     } else {
       Sentry.setUser(null);
     }

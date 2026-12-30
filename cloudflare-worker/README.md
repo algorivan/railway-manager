@@ -34,3 +34,9 @@ cd cloudflare-worker
 npm run dev
 ```
 (`.dev.vars` sudah disiapkan secara lokal dan masuk `.gitignore` agar `DEEPSEEK_API_KEY` tidak pernah ter-commit.)
+
+## Pembatasan akses
+- Hanya alamat game (`https://algorivan.me`, aplikasi Android, dan aplikasi desktop) yang diterima. Alamat lain, misalnya `http://localhost:5173`, ditambahkan lewat variabel `ALLOWED_ORIGINS` (dipisah koma).
+- Batas per menit ada di `wrangler.toml` (`[[ratelimits]]`): 10 permintaan per pemain dan 60 untuk seluruh layanan, dihitung per lokasi Cloudflare.
+- Header asal bisa dipalsukan oleh skrip, jadi pantau juga saldo di dasbor DeepSeek.
+- Perubahan di folder ini baru berlaku setelah `npm run deploy`; GitHub Actions tidak men-deploy Worker.
